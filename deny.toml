@@ -24,6 +24,7 @@ unknown-registry = "warn"
 unknown-git = "warn"
 allow-git = [
     "https://github.com/matter-labs/zksync-airbender",
+    "https://github.com/syscoin/zksync-airbender",
     "https://github.com/matter-labs/airbender-platform",
     "https://github.com/syscoin/airbender-platform",
 ]
