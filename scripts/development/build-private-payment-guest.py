@@ -48,7 +48,7 @@ with guest_source(repo) as (tree, snapshot):
            "SHRINCS_SOURCE_PATHS": json.dumps([str(snapshot), str(cargo_home), str(sysroot), str(target)])}
     subprocess.run(
         ["cargo", toolchain, "build", "--release", "--locked", "--offline", "--features",
-         f"proving,for_tests,{feature}", "--bin", program],
+         f"proving,production,multiblock-batch,{feature}", "--bin", program],
         cwd=snapshot / "zksync_os", env=env, check=True,
     )
 destination.mkdir(parents=True, exist_ok=True)
