@@ -292,6 +292,15 @@ pub const SYSCOIN_GAS_TANK_MAPPING_KEY_KECCAK_NATIVE_COST: u64 =
 // SYSCOIN: Native work needed just to probe whether the sender can use the
 // gas tank. The slot may be new when the sender has no credit, so fallback
 // transactions reserve the worst-case cold-new read plus one mapping Keccak.
+#[cfg(feature = "dev-frame-block")]
+pub const LOCAL_CLAIM_NATIVE: u64 = 100_000_000;
+#[cfg(feature = "dev-frame-block")]
+pub const LOCAL_OWNER_PUBDATA: u64 = 64;
+#[cfg(feature = "dev-frame-block")]
+pub const LOCAL_OWNER_PROBE_NATIVE: u64 = WARM_STORAGE_READ_NATIVE_COST
+    + COLD_NEW_STORAGE_READ_NATIVE_COST
+    + blake2s_native_cost(b"zkSYS/SHRINCS/InstalledCommitment/dev1".len() + 20);
+
 pub const SYSCOIN_GAS_TANK_PROBE_COMPUTATIONAL_NATIVE_COST: u64 = WARM_STORAGE_READ_NATIVE_COST
     + COLD_NEW_STORAGE_READ_NATIVE_COST
     + SYSCOIN_GAS_TANK_MAPPING_KEY_KECCAK_NATIVE_COST;

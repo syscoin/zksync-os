@@ -55,12 +55,15 @@ fn cross_client_hashes_and_live_admission() {
         let verified = inspect(&raw, CHAIN).unwrap();
         assert_eq!(hex::encode(verified.transaction_id), id);
         assert_eq!(hex::encode(verified.signature_hash), digest);
-        assert!(RlpEncodedTransaction::parse_from_buffer(
+        let normal_decode = RlpEncodedTransaction::parse_from_buffer(
             UsizeAlignedByteBox::from_slice_in(&raw, Global),
             CHAIN,
-            B160::from_be_bytes(verified.sender)
-        )
-        .is_err());
+            B160::from_be_bytes(verified.sender),
+        );
+        assert_eq!(
+            normal_decode.is_ok(),
+            cfg!(feature = "dev-frame-block") && verified.verify_data.len() == 64
+        );
         assert_eq!(inspect(&raw, CHAIN + 1), Err(InspectionError::Chain));
         assert!(inspect(&raw[..raw.len() - 1], CHAIN).is_err());
         let mut trailing = raw.clone();

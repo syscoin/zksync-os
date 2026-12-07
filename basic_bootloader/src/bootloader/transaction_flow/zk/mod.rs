@@ -226,6 +226,8 @@ where
     S::Metadata: ZkSpecificMetadata
         + BasicMetadata<S::IOTypes, TransactionMetadata = TxLevelMetadata<S::IOTypes>>,
 {
+    #[cfg(feature = "dev-frame-block")]
+    const LOCAL_FRAME_CALLS: bool = true;
     type TransactionContext = TxContextForPreAndPostProcessing<S>;
     type ExecutionBodyExtraData = Option<CachedPubdataInfo<S>>;
     type ExecutionResult<'a> = ZkTxResult<'a>;
@@ -290,11 +292,14 @@ where
         // fee from their tank credit at 1:1 instead of the native balance.
         // When the credit does not cover the full prepayment, fall through to
         // the native path, which was pre-verified during validation.
+        let use_native_only = transaction.is_service();
+        #[cfg(feature = "dev-frame-block")]
+        let use_native_only = use_native_only || transaction.local_frame().is_some();
         match syscoin_gas_tank::try_precharge_from_gas_tank(
             system,
             &from,
             &fee,
-            transaction.is_service(),
+            use_native_only,
             context.native_per_gas,
             &mut context.intrinsic_resources,
             &mut context.resources,
@@ -1048,6 +1053,11 @@ where
             &resources_for_check,
             Some(context.validation_pubdata),
         )?;
+        #[cfg(feature = "dev-frame-block")]
+        let has_enough = has_enough
+            && transaction
+                .local_frame()
+                .is_none_or(|c| pubdata_used.saturating_mul(1530) <= c.send_limits[1]);
         if !has_enough {
             execution_result = execution_result.to_reverted();
             system_log!(system, "Not enough gas for pubdata after execution\n");

@@ -832,14 +832,29 @@ where
             _ => e,
         })?;
 
-    let resources_for_tx = resources.clone();
-
     // transaction is in managed region, so we can recast it back
     let calldata = transaction.calldata();
 
     // TODO: add support for deployment transactions,
     // probably unify with execution logic for EOA
-    let (reverted, mut returndata) =
+    #[cfg(feature = "dev-frame-block")]
+    let owner_requires_frame = resources.with_infinite_ergs(|r| {
+        crate::bootloader::transaction::rlp_encoded::dev_frame::local_profile_enabled(system, r)
+    })? && !resources
+        .with_infinite_ergs(|r| {
+            crate::bootloader::transaction::rlp_encoded::dev_frame::installed_owner(
+                system, r, &from,
+            )
+        })?
+        .is_zero();
+    #[cfg(not(feature = "dev-frame-block"))]
+    let owner_requires_frame = false;
+    let (reverted, mut returndata) = if owner_requires_frame {
+        // Retain priority-queue inclusion and refund, but deny CALL authority
+        // under an installed L2 owner. Incoming transfers check only their caller.
+        system.finish_global_frame(Some(&rollback_handle))?;
+        (true, Vec::new_in(system.get_allocator()))
+    } else {
         match BasicBootloader::<S, ZkTransactionFlowOnlyEOA<S>>::run_single_interaction(
             system,
             system_functions,
@@ -847,7 +862,7 @@ where
             calldata,
             &from,
             &to,
-            resources_for_tx,
+            resources.clone(),
             &value,
             false,
             tracer,
@@ -872,7 +887,8 @@ where
                 system.finish_global_frame(Some(&rollback_handle))?;
                 return Err(e);
             }
-        };
+        }
+    };
 
     system_log!(system, "Main TX body successful = {}\n", !reverted);
 

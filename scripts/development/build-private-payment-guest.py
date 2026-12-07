@@ -12,13 +12,16 @@ from guest_source import guest_source
 repo = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("destination", type=Path)
-parser.add_argument("--direct-hook", action="store_true", help="build the direct EVM claim test guest")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--ordinary-block", action="store_true", help="build the marked-chain ordinary local type-6 block guest")
+mode.add_argument("--direct-hook", action="store_true", help="build the direct EVM claim test guest")
 args = parser.parse_args()
 destination = args.destination.resolve()
 target = Path(os.environ.get("CARGO_TARGET_DIR", destination / "target")).resolve()
 toolchain = "+nightly-2026-02-10"
 triple = "riscv32im-risc0-zkvm-elf"
-program, feature = (("zksync_os", "dev-shrincs-claim") if args.direct_hook
+program, feature = (("zksync_os", "dev-frame-block") if args.ordinary_block else
+                    ("zksync_os", "dev-shrincs-claim") if args.direct_hook
                     else ("private_shrincs_payment", "dev-frame-payment"))
 
 
