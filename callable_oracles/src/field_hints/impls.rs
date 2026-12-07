@@ -32,7 +32,6 @@ pub(crate) fn secp256k1_base_field_inverse(input: Bytes32) -> Bytes32 {
 }
 
 pub(crate) fn secp256k1_scalar_field_inverse(input: Bytes32) -> Bytes32 {
-    use crypto::k256::elliptic_curve::ops::Invert;
     use crypto::k256::elliptic_curve::scalar::FromUintUnchecked;
     use crypto::k256::elliptic_curve::Curve;
 
