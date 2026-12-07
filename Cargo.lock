@@ -2163,6 +2163,7 @@ dependencies = [
  "ruint",
  "serde",
  "serde-big-array",
+ "serde_json",
  "strum_macros",
  "system_hooks",
  "zk_ee",
