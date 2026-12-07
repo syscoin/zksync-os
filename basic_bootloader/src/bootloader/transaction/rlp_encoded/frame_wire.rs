@@ -11,6 +11,8 @@ use crypto::{sha3::Keccak256, MiniDigest};
 use ruint::aliases::U256;
 use zk_ee::utils::write_bytes::WriteBytes;
 
+pub mod constraints;
+
 pub const TYPE: u8 = 0x06;
 pub const MAX_FRAMES: usize = 64;
 const CLAIM_LEN: usize = 64;

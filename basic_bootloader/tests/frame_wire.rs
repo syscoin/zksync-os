@@ -207,3 +207,354 @@ fn witness_lengths_and_large_nonproof_calldata_use_canonical_rlp() {
         assert_eq!(tx.frames().nth(1).unwrap().target, None);
     }
 }
+
+#[cfg(test)]
+mod static_validity {
+    use super::*;
+    use basic_bootloader::bootloader::transaction::rlp_encoded::frame_wire::constraints::*;
+    use ruint::aliases::U256;
+
+    #[derive(Clone, Copy, Default)]
+    struct Case<'a> {
+        mode: u8,
+        flags: u8,
+        target: &'a [u8],
+        execution: u64,
+        state: u64,
+        value: u64,
+        data: &'a [u8],
+    }
+    impl Case<'_> {
+        fn encode(self) -> Vec<u8> {
+            list(&[
+                encode(self.mode),
+                encode(self.flags),
+                encode(self.target),
+                list(&[encode(self.execution), encode(self.state)]),
+                encode(self.value),
+                encode(self.data),
+            ])
+        }
+    }
+    fn validate(frames: &[Case<'_>]) -> Result<FrameGas, ValidationError> {
+        let raw = wrap(&frames.iter().map(|f| f.encode()).collect::<Vec<_>>());
+        FrameTransaction::decode(&raw)
+            .unwrap()
+            .validate_static()
+            .map(|valid| valid.gas())
+    }
+
+    #[test]
+    fn common_bogota_frame_and_expiry_constraints() {
+        // Corresponding EEST cases: ethereum/execution-specs 4e1f4b2e,
+        // tests/bogota/eip8141_frame_transactions/test_static_validity.py.
+        let default = Case::default();
+        let sender = Case { mode: 2, ..default };
+        let verify = Case {
+            mode: 1,
+            flags: APPROVE_SCOPE_MASK,
+            ..default
+        };
+        let pay = Case {
+            flags: APPROVE_PAYMENT,
+            target: &[0x33; 20],
+            ..verify
+        };
+        let atomic = Case {
+            flags: ATOMIC_BATCH,
+            ..default
+        };
+        let expiry = Case {
+            mode: 1,
+            target: &EXPIRY_VERIFIER,
+            data: &[0; 8],
+            ..default
+        };
+        let proof = Case {
+            mode: 3,
+            data: &[0x41; 64],
+            ..default
+        };
+        for (name, frames) in [
+            (
+                "default_with_value",
+                vec![Case {
+                    value: 1,
+                    ..default
+                }],
+            ),
+            ("verify_with_value", vec![Case { value: 1, ..verify }]),
+            (
+                "execution_approval_foreign_target",
+                vec![Case {
+                    flags: APPROVE_EXECUTION,
+                    ..pay
+                }],
+            ),
+            (
+                "atomic_verify",
+                vec![
+                    Case {
+                        flags: ATOMIC_BATCH,
+                        ..verify
+                    },
+                    default,
+                ],
+            ),
+            ("last_atomic", vec![atomic]),
+            ("batched_verify", vec![atomic, Case { flags: 0, ..verify }]),
+            (
+                "flagged_approval",
+                vec![
+                    Case {
+                        flags: ATOMIC_BATCH | APPROVE_PAYMENT,
+                        ..atomic
+                    },
+                    default,
+                ],
+            ),
+            (
+                "terminating_approval",
+                vec![
+                    atomic,
+                    Case {
+                        flags: APPROVE_PAYMENT,
+                        ..sender
+                    },
+                ],
+            ),
+            (
+                "reserved_flag",
+                vec![Case {
+                    flags: 0x80,
+                    ..sender
+                }],
+            ),
+            (
+                "execution_sum",
+                vec![
+                    Case {
+                        execution: u64::MAX,
+                        ..default
+                    },
+                    Case {
+                        execution: 1,
+                        ..default
+                    },
+                ],
+            ),
+            (
+                "state_sum",
+                vec![
+                    Case {
+                        state: u64::MAX,
+                        ..default
+                    },
+                    Case {
+                        state: 1,
+                        ..default
+                    },
+                ],
+            ),
+            (
+                "cross_dimension_sum",
+                vec![Case {
+                    state: u64::MAX,
+                    execution: 1,
+                    ..default
+                }],
+            ),
+            (
+                "expiry_empty",
+                vec![Case {
+                    data: &[],
+                    ..expiry
+                }],
+            ),
+            (
+                "expiry_short",
+                vec![Case {
+                    data: &[0; 7],
+                    ..expiry
+                }],
+            ),
+            (
+                "expiry_long",
+                vec![Case {
+                    data: &[0; 9],
+                    ..expiry
+                }],
+            ),
+            (
+                "expiry_flags",
+                vec![Case {
+                    flags: APPROVE_PAYMENT,
+                    ..expiry
+                }],
+            ),
+            ("expiry_state", vec![Case { state: 1, ..expiry }]),
+            ("duplicate_expiry", vec![expiry, expiry]),
+            ("proof_after_nonproof", vec![verify, proof]),
+            (
+                "proof_flags",
+                vec![Case {
+                    flags: APPROVE_PAYMENT,
+                    ..proof
+                }],
+            ),
+            ("proof_state", vec![Case { state: 1, ..proof }]),
+            (
+                "zero_claim_key",
+                vec![Case {
+                    data: &[0; 64],
+                    ..proof
+                }],
+            ),
+            ("proof_value", vec![Case { value: 1, ..proof }]),
+        ] {
+            assert!(validate(&frames).is_err(), "{name}");
+        }
+        for (name, frames) in [
+            ("sender_value", vec![verify, Case { value: 1, ..sender }]),
+            (
+                "approval_explicit_sender",
+                vec![Case {
+                    target: &[0x11; 20],
+                    ..verify
+                }],
+            ),
+            ("foreign_paymaster", vec![pay]),
+            (
+                "atomic_then_unbatched_approval",
+                vec![atomic, default, verify],
+            ),
+            ("verify_expiry", vec![verify, expiry]),
+            (
+                "default_at_expiry_address",
+                vec![Case {
+                    mode: 0,
+                    data: &[0; 7],
+                    ..expiry
+                }],
+            ),
+            ("leading_proofs", vec![proof, proof, verify]),
+        ] {
+            assert!(validate(&frames).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
+    fn intrinsic_floor_execution_cap_and_full_width_state() {
+        let frame = Case::default();
+        let base = 12_000 + 475;
+        assert_eq!(
+            validate(&[Case {
+                execution: EXECUTION_GAS_CAP - base,
+                ..frame
+            }])
+            .unwrap()
+            .max_gas,
+            u128::from(EXECUTION_GAS_CAP)
+        );
+        assert_eq!(
+            validate(&[Case {
+                execution: EXECUTION_GAS_CAP - base + 1,
+                ..frame
+            }]),
+            Err(ValidationError::ExecutionGasCap)
+        );
+        let state = validate(&[Case {
+            state: u64::MAX,
+            ..frame
+        }])
+        .unwrap();
+        assert_eq!(state.max_gas, u128::from(base) + u128::from(u64::MAX));
+        let allowed = (EXECUTION_GAS_CAP - base) as usize / 64;
+        assert!(validate(&[Case {
+            data: &vec![0; allowed],
+            ..frame
+        }])
+        .is_ok());
+        assert_eq!(
+            validate(&[Case {
+                data: &vec![0; allowed + 1],
+                ..frame
+            }]),
+            Err(ValidationError::ExecutionGasCap)
+        );
+        let mut data = [0u8; 66];
+        data[0] = 1;
+        let proof = Case {
+            mode: 3,
+            data: &data,
+            ..frame
+        };
+        let gas = validate(&[proof]).unwrap();
+        assert_eq!(gas.intrinsic, base + 4 * (63 + 4 + 2 * 4));
+        assert_eq!(gas.calldata_floor, base + 16 * 4 * 66);
+        data[65] = 0xff;
+        assert_eq!(
+            validate(&[Case {
+                mode: 3,
+                data: &data,
+                ..frame
+            }])
+            .unwrap(),
+            gas
+        );
+        for (target, extra) in [(&[][..], 0), (&[0x11; 20][..], 0), (&[0x22; 20][..], 6000)] {
+            assert_eq!(
+                validate(&[Case {
+                    mode: 2,
+                    target,
+                    value: 1,
+                    ..frame
+                }])
+                .unwrap()
+                .intrinsic,
+                base + extra
+            );
+        }
+    }
+
+    #[test]
+    fn reserve_including_blob_base_fee_and_bound_tip_even_at_integer_limits() {
+        let frame = Case::default().encode();
+        let raw = |budget: Vec<u8>, priority: Vec<u8>| {
+            let mut tx = vec![TYPE];
+            tx.extend(list(&[
+                encode(1u8),
+                list(&[]),
+                encode(0u8),
+                encode(&[0x11; 20][..]),
+                list(core::slice::from_ref(&frame)),
+                list(&[budget, priority]),
+                list(&[encode(&[1; 32][..])]),
+            ]));
+            tx
+        };
+        let required = 12_475 * 2 + 131_072 * 3;
+        let bytes = raw(encode(required + 12_476u64), encode(&[0xff; 32][..]));
+        let tx = FrameTransaction::decode(&bytes).unwrap();
+        let valid = tx.validate_static().unwrap();
+        let budget = valid.fee_budget(U256::from(2), U256::from(3)).unwrap();
+        assert_eq!(budget.required_max_fee, U256::from(required));
+        assert_eq!(budget.max_priority_fee, U256::from(12_476u64));
+        assert_eq!(budget.gas_price, U256::from(3));
+        assert_eq!(budget.max_cost, tx.header().max_fee);
+        for (base, blob) in [(U256::MAX, U256::ZERO), (U256::ZERO, U256::MAX)] {
+            assert_eq!(
+                valid.fee_budget(base, blob),
+                Err(ValidationError::InsufficientFeeBudget)
+            );
+        }
+        let bytes = raw(encode(required - 1), encode(0u8));
+        let tx = FrameTransaction::decode(&bytes).unwrap();
+        assert_eq!(
+            tx.validate_static()
+                .unwrap()
+                .fee_budget(U256::from(2), U256::from(3)),
+            Err(ValidationError::InsufficientFeeBudget)
+        );
+    }
+}
