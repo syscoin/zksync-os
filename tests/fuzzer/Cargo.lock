@@ -3240,6 +3240,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dev-shrincs"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "digest"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8402,11 +8409,13 @@ dependencies = [
 name = "system_hooks"
 version = "0.1.0"
 dependencies = [
+ "dev-shrincs",
  "arrayvec",
  "cycle_marker",
  "evm_interpreter",
  "paste",
  "ruint",
+ "sha2 0.10.9",
  "strum_macros",
  "zk_ee",
 ]

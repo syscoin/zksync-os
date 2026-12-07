@@ -6,15 +6,16 @@
   "review_notes": {
     "crypto-bigint": "The OS host API exposes real secret-key signing. The reviewed 0.5.5 Limb::sbb uses widened wrapping subtraction, predating the newer overflowing_sub regression. k256/p256 signing uses custom multiplication/reduction and fixed inversion routines; the reviewed zero-count/division calls process public curve parameters or public recovery data. UintRef and BoxedMontyForm are absent. This is a source- and compiler-bound applicability disposition, NOT a proof of constant-time generated code, a blanket public-input claim, or approval for other consumers/targets.",
     "ruzstd": "All OS profiling constructors converge on zksync_os_runner. ProfilingSymbols rejects compressed ELF sections by metadata before decoding and gives the upstream profiler only a bounded, private, readonly validated snapshot. Therefore the reachable OS profiling path does not enter the vulnerable decoder, even if the original input path is replaced. The dependency itself remains affected; using it outside this guarded path requires new review.",
-    "quick-xml": "The pinned inferno dependency is used by the OS only to render collected flamegraph lines as SVG; the reviewed OS entrypoint does not accept an XML document for parsing. This narrows the previous global exception to this exact source/graph."
+    "quick-xml": "The pinned inferno dependency is used by the OS only to render collected flamegraph lines as SVG; the reviewed OS entrypoint does not accept an XML document for parsing. This narrows the previous global exception to this exact source/graph.",
+    "dev-shrincs": "The only added package is the local dev-shrincs verifier, using the existing sha2 implementation on public inputs. The operator example uses the existing serde_json and the guest test uses the existing zksync_os_runner. None adds a secret curve arithmetic, XML parsing, or compressed ELF decoding entry point. The development host updates url to 2.5.9 and its required form_urlencoded to 1.2.3 to resolve RUSTSEC-2026-0592."
   },
   "scopes": {
     "workspace": {
       "manifest": "Cargo.toml",
       "target": "x86_64-unknown-linux-gnu",
-      "lock_sha256": "8fb60104f0040b570740f7078fe0449a6a5d736a2a74578fa36ad2f89cdd731d",
-      "source_sha256": "b4f236ce7952256a80f352777f260fc941029da23cfcdb4a15b18f08dc58f1bb",
-      "graph_sha256": "bb9dcd948be2e782fe969bdda334c0429b01c4f8d597fca9f257985b912c98da",
+      "lock_sha256": "62a1753101310c6d53f0676303254e26943371a60224bb0136678ac52ef4a889",
+      "source_sha256": "f68dc64faad936905e7d035ccd3ba862679c29e488dc3cb1ebdbf3fad27cf8e3",
+      "graph_sha256": "e68e300a7806bda4086f3c44d923724060d1681f4a68ef26980485786d14cada",
       "packages": {
         "crypto-bigint": {
           "version": "0.5.5",
@@ -35,7 +36,7 @@
       "advisories": {
         "RUSTSEC-2026-0387": {
           "package": "crypto-bigint",
-          "sha256": "7c9f3f944105638e613e83e97690035198e453d701e56506ee911e1fbfcb46f3",
+          "sha256": "f2e83c7dadee96380588d1d862c06326f2be2c862f5aefb4491dbe16a1697fac",
           "rationale": "The OS host API exposes real secret-key signing. The reviewed 0.5.5 Limb::sbb uses widened wrapping subtraction, predating the newer overflowing_sub regression. k256/p256 signing uses custom multiplication/reduction and fixed inversion routines; the reviewed zero-count/division calls process public curve parameters or public recovery data. UintRef and BoxedMontyForm are absent. This is a source- and compiler-bound applicability disposition, NOT a proof of constant-time generated code, a blanket public-input claim, or approval for other consumers/targets."
         },
         "RUSTSEC-2026-0344": {
@@ -58,9 +59,9 @@
     "guest": {
       "manifest": "zksync_os/Cargo.toml",
       "target": "riscv32im-risc0-zkvm-elf",
-      "lock_sha256": "d6863d99a9e876ef55b7abf69f520567cab51668a91374c96c3ce5891a140610",
-      "source_sha256": "b4f236ce7952256a80f352777f260fc941029da23cfcdb4a15b18f08dc58f1bb",
-      "graph_sha256": "0f9bb52f8a2ff9e5299dde4c6bb908133926441679e726b02f25715e4e5b8c17",
+      "lock_sha256": "d110bedb7773afad4b4e2ec5dceafcf4752f59c8e8526ac3c968fa4aef9691ec",
+      "source_sha256": "f68dc64faad936905e7d035ccd3ba862679c29e488dc3cb1ebdbf3fad27cf8e3",
+      "graph_sha256": "c855651e887aa1bd130cb43dba3a89f8d9c7c96807791a3d83d81dc06a97c4d0",
       "packages": {
         "crypto-bigint": {
           "version": "0.5.5",
@@ -71,7 +72,7 @@
       "advisories": {
         "RUSTSEC-2026-0387": {
           "package": "crypto-bigint",
-          "sha256": "7c9f3f944105638e613e83e97690035198e453d701e56506ee911e1fbfcb46f3",
+          "sha256": "f2e83c7dadee96380588d1d862c06326f2be2c862f5aefb4491dbe16a1697fac",
           "rationale": "The OS host API exposes real secret-key signing. The reviewed 0.5.5 Limb::sbb uses widened wrapping subtraction, predating the newer overflowing_sub regression. k256/p256 signing uses custom multiplication/reduction and fixed inversion routines; the reviewed zero-count/division calls process public curve parameters or public recovery data. UintRef and BoxedMontyForm are absent. This is a source- and compiler-bound applicability disposition, NOT a proof of constant-time generated code, a blanket public-input claim, or approval for other consumers/targets."
         }
       }

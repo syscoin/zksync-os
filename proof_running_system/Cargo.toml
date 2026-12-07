@@ -29,6 +29,8 @@ hex = { workspace = true }
 fastrand = "2.0.2"
 
 [features]
+dev-frame-payment = ["basic_bootloader/dev-frame-payment"]
+dev-shrincs-claim = ["system_hooks/dev-shrincs-claim"]
 testing = ["zk_ee/testing", "evm_interpreter/testing", "basic_system/testing", "basic_bootloader/testing"]
 default = ["testing"]
 proving = ["crypto/proving", "basic_system/proving", "delegation"]

@@ -10,6 +10,8 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+dev-shrincs = { path = "../supporting_crates/dev-shrincs", optional = true }
+sha2 = { version = "0.10", default-features = false, optional = true }
 zk_ee = { path = "../zk_ee", default-features = false }
 ruint = { workspace = true, default-features = false }
 arrayvec = { workspace = true, default-features = false }
@@ -20,6 +22,8 @@ strum_macros = { workspace = true }
 paste = { workspace = true }
 
 [features]
+dev-shrincs-verifier = ["dep:dev-shrincs", "dep:sha2"]
+dev-shrincs-claim = ["evm_interpreter/dev-shrincs-claim", "dev-shrincs-verifier"]
 slh_dsa_precompile = ["evm_interpreter/slh_dsa_precompile"] # SYSCOIN: precompile 0x101
 cycle_marker = ["cycle_marker/log_to_file"]
 delegation = ["zk_ee/delegation", "evm_interpreter/delegation"]

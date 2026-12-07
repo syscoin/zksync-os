@@ -7027,3 +7027,92 @@ fn test_regression_p256_is_warm() {
         rig::zksync_os_interface::types::ExecutionResult::Success { .. }
     ));
 }
+
+#[cfg(feature = "dev-shrincs-claim")]
+#[test]
+fn dev_shrincs_claim_direct_calls() {
+    use rig::zksync_os_interface::types::ExecutionResult;
+    let mut tester = TestingFramework::new().without_revm_consistency_check();
+    let wallet = tester.random_signer();
+    tester = tester
+        .with_balance(wallet.address(), U256::from(1_000_000_000_000_000_u64))
+        .with_block_context(BlockContext {
+            native_price: U256::ZERO,
+            eip1559_basefee: U256::from(25_000),
+            ..Default::default()
+        });
+    let target = address!("0000000000000000000000000000000000000102");
+    let mut cases = vec![];
+    for fixture in [
+        include_str!("../fixtures/shrincs/shrincs.hex"),
+        include_str!("../fixtures/shrincs/fallback.hex"),
+    ] {
+        let valid = hex::decode(fixture.trim()).unwrap();
+        cases.push((valid.clone(), true));
+        for i in [0, 32, 64, valid.len() - 1] {
+            let mut changed = valid.clone();
+            changed[i] ^= 1;
+            cases.push((changed, false));
+        }
+        cases.push((valid[..valid.len() - 1].to_vec(), false));
+        cases.push((valid[..111].to_vec(), false));
+        let mut long = valid;
+        long.push(0);
+        cases.push((long, false));
+    }
+    // The guest storage-diff commitment covers a separate pair of slots for every
+    // input. Adding one to success keeps a failed call observable in empty storage.
+    let probe = address!("1000000000000000000000000000000000000102");
+    let bytecode = concat!(
+        "365f5f37",                         // copy calldata; its first word selects the slot pair
+        "5f5f60203603602061010262061a80fa", // staticcall 0x0102 with 400,000 gas
+        "806001015f3560011b55",             // sstore(2*index, success+1)
+        "3d5f5f3e3d5f20",                   // copy and hash returndata
+        "805f3560011b60010155",             // sstore(2*index+1, hash)
+        "6020525f5260405ff3",               // return (success, hash)
+    );
+    tester = tester.with_evm_contract(probe, &hex::decode(bytecode).unwrap());
+    let make_tx = |nonce: usize, to, input: Vec<u8>, gas_limit| {
+        ZKsyncTxEnvelope::from_eth_tx(
+            TxLegacy {
+                chain_id: 37u64.into(),
+                nonce: nonce as u64,
+                gas_price: 25_000,
+                gas_limit,
+                to: TxKind::Call(to),
+                value: Default::default(),
+                input: input.into(),
+            },
+            wallet.clone(),
+        )
+    };
+    let mut txs: Vec<_> = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (input, _))| make_tx(i, target, input.clone(), 500_000))
+        .collect();
+    for (i, (input, _)) in cases.iter().enumerate() {
+        let mut data = U256::from(i).to_be_bytes::<32>().to_vec();
+        data.extend_from_slice(input);
+        txs.push(make_tx(cases.len() + i, probe, data, 900_000));
+    }
+    let result = tester.execute_block(txs);
+    assert_eq!(result.tx_results.len(), 2 * cases.len());
+    for (i, (_, valid)) in cases.iter().enumerate() {
+        let direct = result.tx_results[i].as_ref().unwrap();
+        match (valid, &direct.execution_result) {
+            (true, ExecutionResult::Success(_)) => assert!(direct.as_returned_bytes().is_empty()),
+            (false, ExecutionResult::Revert(_)) => (),
+            other => panic!("unexpected direct claim result {other:?}"),
+        }
+        let observed = result.tx_results[cases.len() + i].as_ref().unwrap();
+        assert!(observed.is_success());
+        let encoded = observed.as_returned_bytes();
+        assert_eq!(encoded.len(), 64);
+        assert_eq!(
+            U256::from_be_slice(&encoded[..32]),
+            U256::from(*valid as u8)
+        );
+        assert_eq!(&encoded[32..], keccak256([]).as_slice());
+    }
+}
