@@ -6,7 +6,7 @@ description: |
 inputs:
   rev:
     description: Git revision of airbender-platform to install cargo-airbender from
-    default: "440228df"
+    default: "39b5efb264484f74d69271c54a62da4f4c4ebb89"
   release-token:
     description: |
       Token used to fetch private matter-labs git dependencies over HTTPS.
@@ -33,4 +33,4 @@ runs:
       run: |
         rustup set profile minimal
         cargo install cargo-binutils --locked
-        cargo install cargo-airbender --git https://github.com/matter-labs/airbender-platform --rev ${{ inputs.rev }} --locked
+        cargo install cargo-airbender --git https://github.com/syscoin/airbender-platform --rev ${{ inputs.rev }} --locked
