@@ -111,19 +111,17 @@ pub fn ecrecover_inner<O: IOOracle>(
     s: &[u8; 32],
     rec_id: u8,
     oracle: Option<&mut O>,
-) -> Result<crypto::k256::EncodedPoint, ()> {
+) -> Result<crypto::k256::Sec1Point, ()> {
     use crypto::k256::{
-        ecdsa::{hazmat::bits2field, RecoveryId, Signature},
+        ecdsa::{RecoveryId, Signature},
         elliptic_curve::ops::Reduce,
-        Scalar,
+        FieldBytes, Scalar,
     };
 
     let signature = Signature::from_scalars(*r, *s).map_err(|_| ())?;
     let recovery_id = RecoveryId::try_from(rec_id).map_err(|_| ())?;
 
-    let message = <Scalar as Reduce<crypto::k256::U256>>::reduce_bytes(
-        &bits2field::<crypto::k256::Secp256k1>(digest).map_err(|_| ())?,
-    );
+    let message = <Scalar as Reduce<FieldBytes>>::reduce(digest.into());
 
     let res = match oracle {
         Some(oracle) => crypto::secp256k1::recover_with_hooks(
