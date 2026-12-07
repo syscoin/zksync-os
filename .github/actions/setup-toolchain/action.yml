@@ -6,7 +6,7 @@ description: |
 inputs:
   rev:
     description: Git revision of airbender-platform to install cargo-airbender from
-    default: "d76760428ce8826e5a40138caf19eeeb5589b375"
+    default: "aedd616f8dd49d448099271c284e9df21d489e49"
   release-token:
     description: |
       Token used to fetch private matter-labs git dependencies over HTTPS.
