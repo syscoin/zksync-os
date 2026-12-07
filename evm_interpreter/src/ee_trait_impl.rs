@@ -36,6 +36,8 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
             stack: stack_space,
             returndata: &[],
             is_static: false,
+            #[cfg(feature = "dev-frame-vm")]
+            is_frame_proof: false,
             caller: empty_address,
             address: empty_address,
             calldata: &[],
@@ -137,6 +139,8 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
                 this_address = caller;
             }
             CallModifier::Static => is_static = true,
+            #[cfg(feature = "dev-frame-vm")]
+            CallModifier::FrameProof => is_static = true,
             CallModifier::DelegateStatic => {
                 caller_address = callers_caller;
                 this_address = caller;
@@ -195,6 +199,10 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
         self.address = this_address;
         self.caller = caller_address;
         self.is_static = is_static;
+        #[cfg(feature = "dev-frame-vm")]
+        {
+            self.is_frame_proof = modifier == CallModifier::FrameProof;
+        }
         self.is_constructor = is_constructor;
         self.calldata = calldata;
         self.heap = heap;

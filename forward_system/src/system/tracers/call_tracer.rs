@@ -64,7 +64,7 @@ impl CallType {
         match value {
             CallModifier::NoModifier => CallType::Call,
             CallModifier::Delegate => CallType::Delegate,
-            CallModifier::Static => CallType::Static,
+            CallModifier::Static | CallModifier::FrameProof => CallType::Static,
             CallModifier::DelegateStatic => CallType::DelegateStatic,
             CallModifier::EVMCallcode => CallType::EVMCallcode,
             CallModifier::EVMCallcodeStatic => CallType::EVMCallcodeStatic,

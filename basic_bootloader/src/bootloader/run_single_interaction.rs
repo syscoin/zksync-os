@@ -28,7 +28,7 @@ where
         calldata: &[u8],
         caller: &B160,
         callee: &B160,
-        mut resources: S::Resources,
+        resources: S::Resources,
         nominal_token_value: &U256,
         should_make_frame: bool,
         tracer: &mut impl Tracer<S>,
@@ -37,6 +37,36 @@ where
     where
         S::IO: IOSubsystemExt,
     {
+        Self::run_single_interaction_as(
+            system,
+            system_functions,
+            memories,
+            calldata,
+            caller,
+            callee,
+            resources,
+            nominal_token_value,
+            should_make_frame,
+            CallModifier::NoModifier,
+            tracer,
+            validator,
+        )
+    }
+
+    fn run_single_interaction_as<'a>(
+        system: &mut System<S>,
+        system_functions: &mut HooksStorage<S, S::Allocator>,
+        memories: RunnerMemoryBuffers<'a>,
+        calldata: &[u8],
+        caller: &B160,
+        callee: &B160,
+        mut resources: S::Resources,
+        nominal_token_value: &U256,
+        should_make_frame: bool,
+        modifier: CallModifier,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+    ) -> Result<CompletedExecution<'a, S>, BootloaderSubsystemError> {
         if DEBUG_OUTPUT {
             system_log!(system, "`caller` = {caller:?}\n");
             system_log!(system, "`callee` = {callee:?}\n");
@@ -84,7 +114,7 @@ where
             callers_caller: B160::ZERO, // Fine to use placeholder
             caller: *caller,
             callee: *callee,
-            modifier: CallModifier::NoModifier,
+            modifier,
             input: calldata,
             call_scratch_space: None,
             nominal_token_value: *nominal_token_value,
@@ -114,5 +144,117 @@ where
             resources_returned,
             result,
         })
+    }
+}
+
+// This path is deliberately separate from native signature verifiers: an EVM
+// precompile which accepts arbitrary bytes cannot authenticate a claim by succeeding.
+#[cfg(feature = "dev-frame-vm")]
+impl<S: EthereumLikeTypes, F: BasicTransactionFlow<S>> BasicBootloader<S, F>
+where
+    S::IO: IOSubsystemExt,
+{
+    /// Evaluate a contract PROOF frame against the actual account code in the current state.
+    /// Always discard the verifier's accessed-account journal, including on success.
+    pub fn verify_contract_proof(
+        system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
+        memories: RunnerMemoryBuffers<'_>,
+        envelope: &transaction::rlp_encoded::frame_wire::constraints::ValidatedFrames<'_, '_>,
+        index: usize,
+        tx_resources: &mut S::Resources,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+    ) -> Result<bool, BootloaderSubsystemError> {
+        use alloc::vec::Vec;
+        use zk_ee::system::{Ergs, Resource};
+        use zk_ee::types_config::TryIntoLowAddress;
+
+        let tx = envelope.transaction();
+        let Some(frame) = tx.frames().nth(index) else {
+            return Ok(false);
+        };
+        let Some((claim, _)) = frame.proof() else {
+            return Ok(false);
+        };
+        let target = B160::from_be_bytes(*frame.target.unwrap_or(tx.header().sender));
+        let units = Ergs(frame.execution_limit * evm_interpreter::ERGS_PER_GAS);
+        tx_resources.charge(&S::Resources::from_ergs(units))?;
+        if frame.execution_limit < 2600
+            || target
+                .try_into_low()
+                .and_then(|n| u16::try_from(n).ok())
+                .is_some_and(|low| {
+                    matches!(low, 0x81a1..=0x81a3 | 0x0102) || hooks.find_call_hook(low).is_some()
+                })
+        {
+            return Ok(false);
+        }
+
+        let snapshot = system.start_global_frame()?;
+        let checked = (|| {
+            // Only stateless hooks can be reached by the verifier. Warm those in its
+            // own journal so costs do not depend on preceding transaction frames.
+            for &low in evm_interpreter::precompile_addresses::PRECOMPILE_ADDRESSES_LOWS {
+                if hooks.find_call_hook(low).is_some() {
+                    tx_resources.with_infinite_ergs(|r| {
+                        system.io.touch_account(
+                            ExecutionEnvironmentType::NoEE,
+                            r,
+                            &B160::from_limbs([u64::from(low), 0, 0]),
+                        )
+                    })?;
+                }
+            }
+            // The proof is always cold on entry. Reads needed for dispatch still spend native resources.
+            let account = tx_resources.with_infinite_ergs(|resources| {
+                system.io.read_account_properties(
+                    ExecutionEnvironmentType::EVM,
+                    resources,
+                    &target,
+                    AccountDataRequest::empty()
+                        .with_ee_version()
+                        .with_unpadded_code_len()
+                        .with_is_delegated(),
+                )
+            })?;
+            if account.ee_version.0 != ExecutionEnvironmentType::EVM_EE_BYTE
+                || account.is_delegated.0
+                || account.unpadded_code_len.0 == 0
+            {
+                return Ok(false);
+            }
+            let mut resolved;
+            let input = if claim[32..] == [0; 32] {
+                resolved = Vec::with_capacity_in(frame.data.len(), system.get_allocator());
+                resolved.extend_from_slice(frame.data);
+                resolved[32..64].copy_from_slice(&tx.signature_hash());
+                resolved.as_slice()
+            } else {
+                frame.data
+            };
+            let mut frame_resources = S::Resources::from_ergs(Ergs(
+                (frame.execution_limit - 2600) * evm_interpreter::ERGS_PER_GAS,
+            ));
+            tx_resources.give_native_to(&mut frame_resources);
+            let mut outcome = Self::run_single_interaction_as(
+                system,
+                hooks,
+                memories,
+                input,
+                &B160::from_limbs([0xaa, 0, 0]),
+                &target,
+                frame_resources,
+                &U256::ZERO,
+                false,
+                CallModifier::FrameProof,
+                tracer,
+                validator,
+            )?;
+            outcome.resources_returned.give_native_to(tx_resources);
+            Ok(!outcome.result.failed())
+        })();
+        system.finish_global_frame(Some(&snapshot))?;
+        checked
     }
 }
