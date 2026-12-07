@@ -422,6 +422,22 @@ fn run_multiblock_batch_proof_run_blobs() {
 }
 
 #[test]
+fn run_multiblock_batch_proof_run_syscoin_poda() {
+    std::thread::Builder::new()
+        .name("multiblock_batch_syscoin_poda".to_owned())
+        .stack_size(TEST_STACK_SIZE)
+        .spawn(|| {
+            run_multiblock_batch_proof_run(
+                DACommitmentScheme::SyscoinPoDA,
+                PubdataContent::FullPubdata,
+            )
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn run_multiblock_batch_proof_run_validium() {
     // Validium = the calldata mechanism with the DA mode set to `Validium`, so only the mandatory
     // logs section is committed.

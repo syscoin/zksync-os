@@ -32,6 +32,8 @@ pub enum DACommitmentScheme {
     BlobsAndPubdataKeccak256,
     /// Keccak of blob versioned hashes filled with pubdata.
     BlobsZKsyncOS,
+    /// Full pubdata published on Syscoin Core as ordered BLAKE2s-256 chunks.
+    SyscoinPoDA = 5,
 }
 
 impl TryFrom<u8> for DACommitmentScheme {
@@ -44,6 +46,7 @@ impl TryFrom<u8> for DACommitmentScheme {
             2 => Ok(DACommitmentScheme::PubdataKeccak256),
             3 => Ok(DACommitmentScheme::BlobsAndPubdataKeccak256),
             4 => Ok(DACommitmentScheme::BlobsZKsyncOS),
+            5 => Ok(DACommitmentScheme::SyscoinPoDA),
             _ => Err(()),
         }
     }

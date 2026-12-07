@@ -116,6 +116,15 @@ final_commitment = keccak256(all_versioned_hashes)
 - Cost-optimized for large amounts of pubdata
 - Up to ~90% cost reduction compared to calldata
 
+### SyscoinPoDA (5)
+
+Direct NEVM settlement uses full pubdata. Concatenate the serialized blocks in order,
+prefix the batch with its eight-byte big-endian byte length and 23 zero bytes, then
+split the result into at most 32 chunks of up to 2 MiB each. The guest computes
+BLAKE2s-256 over each chunk and Keccak-256 over the ordered 32-byte digests.
+The settlement validator must enforce canonical Core publication of the matching IDs.
+The public input binds both mechanism 5 and the upstream chain configuration.
+
 ## Pubdata content (scope)
 
 Validium is expressed by pairing any real mechanism above (calldata `BlobsAndPubdataKeccak256` or blobs `BlobsZKsyncOS`) with `PubdataContent::LogsOnly` in the chain config. In `LogsOnly` mode only the mandatory logs prefix is fed into the chosen generator (so a calldata validium commits `keccak256(structured(prefix))` and a blob validium commits the blob versioned hashes over the prefix); in `FullPubdata` mode the full pubdata stream is committed. The generator (commitment shape) is unchanged by the mode — only the committed byte range differs. `PubdataContent` mirrors era-contracts' `pubdataContent` field carried in diamond storage and hashed into the batch public input via the chain config.

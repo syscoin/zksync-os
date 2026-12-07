@@ -20,7 +20,7 @@ use zk_ee::system::metadata::zk_metadata::ZkMetadata;
 use zk_ee::system::{IOTeardown, Resources};
 
 impl<
-        A: Allocator + Clone + Default,
+        A: Allocator + Clone + Default + 'static,
         R: Resources,
         P: StorageAccessPolicy<R, Bytes32> + Default,
         SF: StackFactory<N>,
@@ -88,9 +88,11 @@ where
         if batch_data.da_commitment_generator.is_none() {
             debug_assert!(batch_data.da_commitment_scheme.is_none());
             batch_data.da_commitment_scheme = Some(da_commitment_scheme);
-            batch_data.da_commitment_generator = Some(
-                da_commitment_generator_from_scheme(da_commitment_scheme, A::default()).unwrap(),
-            );
+            batch_data.da_commitment_generator = Some(da_commitment_generator_from_scheme(
+                da_commitment_scheme,
+                metadata.chain_config.pubdata_content(),
+                A::default(),
+            )?);
         } else {
             assert_eq!(
                 batch_data.da_commitment_scheme.unwrap(),

@@ -21,7 +21,7 @@ use zk_ee::system::metadata::zk_metadata::ZkMetadata;
 use zk_ee::system::{IOTeardown, Resources};
 
 impl<
-        A: Allocator + Clone + Default,
+        A: Allocator + Clone + Default + 'static,
         R: Resources,
         P: StorageAccessPolicy<R, Bytes32> + Default,
         SF: StackFactory<N>,
@@ -87,8 +87,11 @@ where
         result_keeper.events(io.events_storage.events_ref_iter());
 
         let da_commitment_scheme = io.da_commitment_scheme.unwrap();
-        let mut da_commitment_generator =
-            da_commitment_generator_from_scheme(da_commitment_scheme, A::default()).unwrap();
+        let mut da_commitment_generator = da_commitment_generator_from_scheme(
+            da_commitment_scheme,
+            metadata.chain_config.pubdata_content(),
+            A::default(),
+        )?;
         // For keccak DA (`BlobsAndPubdataKeccak256`), `write_pubdata` streams
         // bytes through `Keccak256CommitmentGenerator`, which absorbs them
         // into the keccak state — this is where the bulk of keccak
