@@ -403,6 +403,91 @@ pub fn validate_l2_tx_intrinsic_native_resources(
     max_fee_per_gas: U256,
     max_priority_fee_per_gas: U256,
 ) -> Result<(), ()> {
+    validate_l2_native_with_overhead(
+        base_fee,
+        native_price,
+        pubdata_price,
+        gas_limit,
+        calldata_length,
+        access_list_accounts,
+        access_list_storage_keys,
+        authorization_list_num,
+        blob_versioned_hashes_num,
+        statement_versioned_hashes_num,
+        max_fee_per_gas,
+        max_priority_fee_per_gas,
+        0,
+        0,
+    )
+}
+
+#[cfg(feature = "dev-frame-block")]
+pub fn validate_local_call_resources(
+    raw: &[u8],
+    chain_id: u64,
+    base_fee: U256,
+    native_price: U256,
+    pubdata_price: U256,
+) -> Result<(), super::dev_frame::InspectionError> {
+    super::dev_frame::VerifiedLocalCall::parse(raw, chain_id)?.validate_resources(
+        base_fee,
+        native_price,
+        pubdata_price,
+    )
+}
+#[cfg(feature = "dev-frame-block")]
+pub fn validate_local_call_budget(
+    gas_limit: u64,
+    max_total_fee: U256,
+    tip: U256,
+    calldata_length: u64,
+    base_fee: U256,
+    native_price: U256,
+    pubdata_price: U256,
+) -> Result<(), super::dev_frame::InspectionError> {
+    use super::dev_frame::InspectionError;
+    use basic_bootloader::bootloader::constants::{
+        LOCAL_CLAIM_NATIVE, LOCAL_OWNER_PROBE_NATIVE, LOCAL_OWNER_PUBDATA,
+    };
+    if gas_limit == 0 || calldata_length > 512 {
+        return Err(InspectionError::GasLimit);
+    }
+    validate_l2_native_with_overhead(
+        base_fee,
+        native_price,
+        pubdata_price,
+        gas_limit,
+        calldata_length,
+        0,
+        0,
+        0,
+        0,
+        0,
+        max_total_fee / U256::from(gas_limit),
+        tip,
+        LOCAL_CLAIM_NATIVE + 2 * LOCAL_OWNER_PROBE_NATIVE,
+        LOCAL_OWNER_PUBDATA,
+    )
+    .map_err(|_| InspectionError::InsufficientFeeBudget)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_l2_native_with_overhead(
+    base_fee: U256,
+    native_price: U256,
+    pubdata_price: U256,
+    gas_limit: u64,
+    calldata_length: u64,
+    access_list_accounts: u64,
+    access_list_storage_keys: u64,
+    authorization_list_num: u64,
+    blob_versioned_hashes_num: u64,
+    statement_versioned_hashes_num: u64,
+    max_fee_per_gas: U256,
+    max_priority_fee_per_gas: U256,
+    additional_native: u64,
+    additional_pubdata: u64,
+) -> Result<(), ()> {
     // Validate fee fields
     if max_priority_fee_per_gas > max_fee_per_gas {
         return Err(());
@@ -438,7 +523,8 @@ pub fn validate_l2_tx_intrinsic_native_resources(
 
     // Intrinsic pubdata
     let intrinsic_pubdata = calculate_l2_tx_intrinsic_pubdata(authorization_list_num, false);
-    let intrinsic_pubdata_overhead = native_per_pubdata.saturating_mul(intrinsic_pubdata);
+    let intrinsic_pubdata_overhead =
+        native_per_pubdata.saturating_mul(intrinsic_pubdata.saturating_add(additional_pubdata));
 
     let native_limit = native_limit
         .checked_sub(intrinsic_pubdata_overhead)
@@ -462,7 +548,7 @@ pub fn validate_l2_tx_intrinsic_native_resources(
         });
 
     native_limit
-        .checked_sub(intrinsic_computational_native)
+        .checked_sub(intrinsic_computational_native.saturating_add(additional_native))
         .ok_or(())?;
 
     Ok(())

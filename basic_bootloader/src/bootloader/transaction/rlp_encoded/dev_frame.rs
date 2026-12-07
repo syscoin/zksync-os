@@ -43,14 +43,14 @@ pub struct VerifiedFrameClaim {
     pub recipient: [u8; 20],
     pub value: U256,
     public_key: [u8; 48],
-    max_gas: u64,
+    pub max_gas: u64,
     execution_reservation: u64,
     state_reservation: u64,
-    max_fee: U256,
-    priority_fee: U256,
+    pub max_fee: U256,
+    pub priority_fee: U256,
     proof_execution_limit: u64,
     verify_limits: [u64; 2],
-    send_limits: [u64; 2],
+    pub(crate) send_limits: [u64; 2],
     intrinsic_gas: u64,
     floor_gas: u64,
 }
@@ -142,6 +142,54 @@ fn tokens(data: &[u8]) -> u64 {
 /// Checks a signature claim in a canonical three-frame payment. A claim alone
 /// grants no authority over the encoded sender. No ledger writes occur.
 pub fn inspect(raw: &[u8], expected_chain: u64) -> Result<VerifiedFrameClaim, InspectionError> {
+    let (claim, _, witness) = inspect_inner(raw, expected_chain, 0)?;
+    authenticate_witness(&claim, witness)?;
+    Ok(claim)
+}
+
+#[cfg(feature = "dev-frame-block")]
+pub fn inspect_local_call(
+    raw: &[u8],
+    expected_chain: u64,
+) -> Result<(VerifiedFrameClaim, &[u8]), InspectionError> {
+    let (claim, data, witness) = parse_local_call(raw, expected_chain)?;
+    authenticate_witness(&claim, witness)?;
+    Ok((claim, data))
+}
+
+pub(crate) fn authenticate_witness(
+    claim: &VerifiedFrameClaim,
+    witness: &[u8],
+) -> Result<(), InspectionError> {
+    verify_resolved_claim(&claim.claim_key, &claim.signature_hash, witness)
+        .map_err(|_| InspectionError::InvalidClaim)
+}
+
+#[cfg(feature = "dev-frame-block")]
+pub(super) fn parse_local_call(
+    raw: &[u8],
+    expected_chain: u64,
+) -> Result<(VerifiedFrameClaim, &[u8], &[u8]), InspectionError> {
+    if expected_chain != 31337 {
+        return Err(InspectionError::Chain);
+    }
+    // Keep the reconstructed signing preimage within the fixed parser workspace.
+    let parsed = inspect_inner(raw, expected_chain, 512)?;
+    let claim = &parsed.0;
+    if claim.sender[..18] == [0; 18]
+        || claim.recipient[..18] == [0; 18]
+        || claim.verify_data.len() != 64
+    {
+        return Err(InspectionError::UnsupportedShape);
+    }
+    Ok(parsed)
+}
+
+fn inspect_inner(
+    raw: &[u8],
+    expected_chain: u64,
+    max_action_data: usize,
+) -> Result<(VerifiedFrameClaim, &[u8], &[u8]), InspectionError> {
     use InspectionError::*;
     let (kind, body) = raw.split_first().ok_or(Encoding)?;
     if *kind != TYPE || raw.len() > 8192 {
@@ -182,7 +230,7 @@ pub fn inspect(raw: &[u8], expected_chain: u64) -> Result<VerifiedFrameClaim, In
         || !verify.value.is_zero()
         || !matches!(verify.data.len(), 0 | 64)
         || (send.mode, send.flags) != (2, 0)
-        || !send.data.is_empty()
+        || send.data.len() > max_action_data
     {
         return Err(UnsupportedShape);
     }
@@ -198,8 +246,10 @@ pub fn inspect(raw: &[u8], expected_chain: u64) -> Result<VerifiedFrameClaim, In
         0
     };
     let base = 12000 + 475 * 3 + value_cost;
-    let calldata_tokens =
-        tokens(&proof.data[..64]) + 4 * witness.len() as u64 + tokens(verify.data);
+    let calldata_tokens = tokens(&proof.data[..64])
+        + 4 * witness.len() as u64
+        + tokens(verify.data)
+        + tokens(send.data);
     let total_exec = proof
         .execution
         .checked_add(verify.execution)
@@ -207,7 +257,7 @@ pub fn inspect(raw: &[u8], expected_chain: u64) -> Result<VerifiedFrameClaim, In
         .ok_or(GasLimit)?;
     let total_state = verify.state.checked_add(send.state).ok_or(GasLimit)?;
     let intrinsic = base + 4 * calldata_tokens;
-    let floor = base + 16 * 4 * (proof.data.len() + verify.data.len()) as u64;
+    let floor = base + 16 * 4 * (proof.data.len() + verify.data.len() + send.data.len()) as u64;
     let execution_envelope = intrinsic
         .checked_add(total_exec)
         .ok_or(GasLimit)?
@@ -228,7 +278,7 @@ pub fn inspect(raw: &[u8], expected_chain: u64) -> Result<VerifiedFrameClaim, In
     let proof_frame = encode(&[proof.header, &elided], true)?;
     let frames = encode(&[&proof_frame, verify.encoded, send.encoded], true)?;
     let signature_hash = hash(&[&[TYPE], &encode(&[prefix, &frames, suffix], true)?]);
-    verify_resolved_claim(&claim_key, &signature_hash, witness).map_err(|_| InvalidClaim)?;
+
     let witness_hash = hash(&[&hash(&[witness])]);
     let id = hash(&[
         &[TYPE],
@@ -240,27 +290,31 @@ pub fn inspect(raw: &[u8], expected_chain: u64) -> Result<VerifiedFrameClaim, In
             true,
         )?,
     ]);
-    Ok(VerifiedFrameClaim {
-        sender,
-        nonce,
-        claim_key,
-        signature_hash,
-        transaction_id: id,
-        verify_data: ArrayVec::try_from(verify.data).map_err(|_| Encoding)?,
-        recipient,
-        value: send.value,
-        max_gas,
-        execution_reservation: execution_envelope,
-        state_reservation: total_state,
-        proof_execution_limit: proof.execution,
-        verify_limits: [verify.execution, verify.state],
-        send_limits: [send.execution, send.state],
-        intrinsic_gas: intrinsic,
-        floor_gas: floor,
-        max_fee,
-        priority_fee,
-        public_key: witness[..48].try_into().map_err(|_| Encoding)?,
-    })
+    Ok((
+        VerifiedFrameClaim {
+            sender,
+            nonce,
+            claim_key,
+            signature_hash,
+            transaction_id: id,
+            verify_data: ArrayVec::try_from(verify.data).map_err(|_| Encoding)?,
+            recipient,
+            value: send.value,
+            max_gas,
+            execution_reservation: execution_envelope,
+            state_reservation: total_state,
+            proof_execution_limit: proof.execution,
+            verify_limits: [verify.execution, verify.state],
+            send_limits: [send.execution, send.state],
+            intrinsic_gas: intrinsic,
+            floor_gas: floor,
+            max_fee,
+            priority_fee,
+            public_key: witness[..48].try_into().map_err(|_| Encoding)?,
+        },
+        send.data,
+        witness,
+    ))
 }
 
 /// Caller-supplied snapshot of the sender account in a development ledger.
@@ -315,7 +369,30 @@ pub fn authorize_with_lookup(
     check_verified_authorization(claim, chain, base_fee, &account)
 }
 
-fn check_verified_authorization(
+#[cfg(feature = "dev-frame-block")]
+pub fn authorize_local_call_with_lookup(
+    raw: &[u8],
+    chain: u64,
+    base_fee: U256,
+    lookup: impl FnOnce([u8; 20]) -> Result<SimulatedAccount, InspectionError>,
+) -> Result<PaymentAuthorization, InspectionError> {
+    let (claim, _) = inspect_local_call(raw, chain)?;
+    let account = lookup(claim.sender)?;
+    let gas = U256::from(claim.max_gas);
+    let unit_cap = claim.max_fee / gas;
+    if !base_fee.is_zero() && (unit_cap < base_fee || unit_cap < claim.priority_fee) {
+        return Err(InspectionError::InsufficientFeeBudget);
+    }
+    if (unit_cap * gas)
+        .checked_add(claim.value)
+        .is_none_or(|v| v > account.balance)
+    {
+        return Err(InspectionError::InsufficientBalance);
+    }
+    check_verified_authorization(claim, chain, base_fee, &account)
+}
+
+pub(crate) fn check_verified_authorization(
     claim: VerifiedFrameClaim,
     chain: u64,
     base_fee: U256,
@@ -375,5 +452,113 @@ pub fn dev_commitment_slot(sender: &[u8; 20]) -> zk_ee::utils::Bytes32 {
     zk_ee::utils::Bytes32::from_array(h.finalize())
 }
 
+/// SHA256 of ASCII zkSYS/SHRINCS/ordinary-local/profile-slot.
+#[cfg(feature = "dev-frame-block")]
+pub const LOCAL_PROFILE_SLOT: [u8; 32] = [
+    0x6, 0x78, 0xb5, 0x76, 0xbb, 0xd3, 0xb9, 0xaf, 0x16, 0x82, 0xce, 0xb1, 0xad, 0xf1, 0x54, 0xbb,
+    0xfa, 0xd2, 0x1b, 0x77, 0x3c, 0x6a, 0x8, 0x7f, 0xc1, 0x56, 0xdf, 0x41, 0xec, 0x6, 0x45, 0xfc,
+];
+/// SHA256 of ASCII zkSYS/SHRINCS/ordinary-local/31337/dev1.
+#[cfg(feature = "dev-frame-block")]
+pub const LOCAL_PROFILE_VALUE: [u8; 32] = [
+    0x75, 0x8b, 0x3d, 0xf7, 0x9f, 0xf, 0xdb, 0x1b, 0x63, 0xc5, 0xf8, 0xc9, 0x24, 0x84, 0x3f, 0xf0,
+    0x83, 0xa2, 0x75, 0x71, 0x45, 0x76, 0x89, 0xee, 0xa1, 0x63, 0x3e, 0x4e, 0x2d, 0x93, 0xf9, 0xf3,
+];
+
+#[cfg(feature = "dev-frame-block")]
+pub(crate) fn local_profile_enabled<S: zk_ee::system::EthereumLikeTypes>(
+    system: &mut zk_ee::system::System<S>,
+    resources: &mut S::Resources,
+) -> Result<bool, zk_ee::system::errors::system::SystemError>
+where
+    S::IO: zk_ee::system::IOSubsystemExt,
+{
+    use zk_ee::system::IOSubsystem;
+    Ok(system.get_chain_id() == 31337
+        && system
+            .io
+            .storage_read::<false>(
+                zk_ee::execution_environment_type::ExecutionEnvironmentType::NoEE,
+                resources,
+                &crate::bootloader::constants::BOOTLOADER_FORMAL_ADDRESS,
+                &zk_ee::utils::Bytes32::from_array(LOCAL_PROFILE_SLOT),
+            )?
+            .as_u8_array()
+            == LOCAL_PROFILE_VALUE)
+}
+
+#[cfg(feature = "dev-frame-block")]
+pub(crate) fn installed_owner<S: zk_ee::system::EthereumLikeTypes>(
+    system: &mut zk_ee::system::System<S>,
+    resources: &mut S::Resources,
+    account: &ruint::aliases::B160,
+) -> Result<zk_ee::utils::Bytes32, zk_ee::system::errors::system::SystemError>
+where
+    S::IO: zk_ee::system::IOSubsystemExt,
+{
+    use zk_ee::system::{Computational, IOSubsystem, Resource, Resources};
+    let cost = basic_system::cost_constants::blake2s_native_cost(
+        b"zkSYS/SHRINCS/InstalledCommitment/dev1".len() + 20,
+    );
+    resources.charge(&S::Resources::from_native(
+        <S::Resources as Resources>::Native::from_computational(cost),
+    ))?;
+    system.io.storage_read::<false>(
+        zk_ee::execution_environment_type::ExecutionEnvironmentType::NoEE,
+        resources,
+        &crate::bootloader::constants::BOOTLOADER_FORMAL_ADDRESS,
+        &dev_commitment_slot(&account.to_be_bytes()),
+    )
+}
+
 #[cfg(feature = "dev-frame-payment")]
 pub mod payment;
+
+#[cfg(all(feature = "dev-frame-block", not(target_arch = "riscv32")))]
+pub struct HostLocalClaim<'a> {
+    raw: &'a [u8],
+    claim: VerifiedFrameClaim,
+    data: &'a [u8],
+    chain: u64,
+}
+
+#[cfg(all(feature = "dev-frame-block", not(target_arch = "riscv32")))]
+impl<'a> HostLocalClaim<'a> {
+    pub fn parse(raw: &'a [u8], chain: u64) -> Result<Self, InspectionError> {
+        let (claim, data) = inspect_local_call(raw, chain)?;
+        Ok(Self {
+            raw,
+            claim,
+            data,
+            chain,
+        })
+    }
+    pub fn raw(&self) -> &'a [u8] {
+        self.raw
+    }
+    pub fn claim(&self) -> &VerifiedFrameClaim {
+        &self.claim
+    }
+    pub fn data(&self) -> &'a [u8] {
+        self.data
+    }
+    pub fn authorize(
+        &self,
+        base_fee: U256,
+        account: &SimulatedAccount,
+    ) -> Result<PaymentAuthorization, InspectionError> {
+        let claim = &self.claim;
+        let gas = U256::from(claim.max_gas);
+        let unit_cap = claim.max_fee / gas;
+        if !base_fee.is_zero() && (unit_cap < base_fee || unit_cap < claim.priority_fee) {
+            return Err(InspectionError::InsufficientFeeBudget);
+        }
+        if (unit_cap * gas)
+            .checked_add(claim.value)
+            .is_none_or(|v| v > account.balance)
+        {
+            return Err(InspectionError::InsufficientBalance);
+        }
+        check_verified_authorization(claim.clone(), self.chain, base_fee, account)
+    }
+}

@@ -310,6 +310,14 @@ impl<A: Allocator> Transaction<A> {
         }
     }
 
+    #[cfg(feature = "dev-frame-block")]
+    pub(crate) fn local_frame(&self) -> Option<&rlp_encoded::dev_frame::VerifiedFrameClaim> {
+        match self {
+            Self::Rlp(tx) => tx.local_frame(),
+            Self::Abi(_) => None,
+        }
+    }
+
     /// Returns a transaction's type
     pub fn tx_type(&self) -> u8 {
         match self {

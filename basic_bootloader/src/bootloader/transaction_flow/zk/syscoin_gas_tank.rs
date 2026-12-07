@@ -155,7 +155,7 @@ pub fn try_precharge_from_gas_tank<S: EthereumLikeTypes>(
     system: &mut System<S>,
     from: &B160,
     fee: &U256,
-    is_service: bool,
+    use_native_only: bool,
     native_per_gas: u64,
     intrinsic_resources: &mut S::Resources,
     tx_resources: &mut ResourcesForTx<S>,
@@ -168,7 +168,7 @@ where
 {
     // SYSCOIN: Stage 1 is entirely dynamic. Service/free-native/zero-fee paths
     // neither probe nor reserve any tank overhead.
-    if !gas_tank_enabled() || is_service || native_per_gas == 0 || fee.is_zero() {
+    if !gas_tank_enabled() || use_native_only || native_per_gas == 0 || fee.is_zero() {
         return Ok(false);
     }
 

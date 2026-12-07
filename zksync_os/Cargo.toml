@@ -45,6 +45,7 @@ panic = "abort"
 debug = false
 
 [features]
+dev-frame-block = ["proof_running_system/dev-frame-block"]
 dev-frame-payment = ["proof_running_system/dev-frame-payment"]
 dev-shrincs-claim = ["proof_running_system/dev-shrincs-claim"]
 scalloc = ["proof_running_system/scalloc"]

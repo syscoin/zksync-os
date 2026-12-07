@@ -12,14 +12,24 @@ from guest_source import guest_source
 repo = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("destination", type=Path)
-parser.add_argument("--direct-hook", action="store_true", help="build the direct EVM claim test guest")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--ordinary-block", action="store_true", help="build the marked-chain ordinary local type-6 block guest")
+mode.add_argument("--direct-hook", action="store_true", help="build the direct EVM claim test guest")
+parser.add_argument("--production-output", action="store_true",
+                    help="build the ordinary-block guest with production multiblock output")
 args = parser.parse_args()
+if args.production_output and not args.ordinary_block:
+    parser.error("--production-output requires --ordinary-block")
 destination = args.destination.resolve()
 target = Path(os.environ.get("CARGO_TARGET_DIR", destination / "target")).resolve()
 toolchain = "+nightly-2026-02-10"
 triple = "riscv32im-risc0-zkvm-elf"
-program, feature = (("zksync_os", "dev-shrincs-claim") if args.direct_hook
+program, feature = (("zksync_os", "dev-frame-block") if args.ordinary_block else
+                    ("zksync_os", "dev-shrincs-claim") if args.direct_hook
                     else ("private_shrincs_payment", "dev-frame-payment"))
+
+
+build_features = ",".join(("proving", "production,multiblock-batch" if args.production_output else "for_tests", feature))
 
 
 def output(args):
@@ -45,7 +55,7 @@ with guest_source(repo) as (tree, snapshot):
            "SHRINCS_SOURCE_PATHS": json.dumps([str(snapshot), str(cargo_home), str(sysroot), str(target)])}
     subprocess.run(
         ["cargo", toolchain, "build", "--release", "--locked", "--offline", "--features",
-         f"proving,for_tests,{feature}", "--bin", program],
+         build_features, "--bin", program],
         cwd=snapshot / "zksync_os", env=env, check=True,
     )
 destination.mkdir(parents=True, exist_ok=True)

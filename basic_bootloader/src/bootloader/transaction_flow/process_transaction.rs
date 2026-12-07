@@ -23,6 +23,10 @@ where
     ) -> Result<F::ExecutionResult<'a>, TxError> {
         let transaction = Transaction::try_from_buffer(initial_calldata_buffer, system)?;
 
+        #[cfg(feature = "dev-frame-block")]
+        if transaction.local_frame().is_some() && !F::LOCAL_FRAME_CALLS {
+            return Err(InvalidTransaction::InvalidEncoding.into());
+        }
         match &transaction {
             Transaction::Abi(zk_tx) => {
                 if transaction.is_upgrade() {
