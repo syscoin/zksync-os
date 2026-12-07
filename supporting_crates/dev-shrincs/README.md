@@ -1,6 +1,6 @@
 # Development SHRINCS claim verifier
 
-This local copy comes from [AppliedPQC/shrincs-rs at 0ba917d9](https://github.com/AppliedPQC/shrincs-rs/tree/0ba917d9f0a9989d033d9fc2a31b97de9e1de35f). It carries the no_std/alloc changes and the eight zero bytes before the counter in H_grind from the corrected guest implementation, aligned with [draft 0dc3bf32](https://github.com/SHRINCS/shrincs-bip/tree/0dc3bf328c2e20527e726a8b09f76b4613740c7e). The feature only exposes the SHA-256 suite. The vendored sources are CC0.
+This local copy comes from [the pinned AppliedPQC/shrincs-rs revision](https://github.com/AppliedPQC/shrincs-rs/tree/0ba917d9f0a9989d033d9fc2a31b97de9e1de35f). It carries the no_std/alloc changes and the eight zero bytes before the counter in H_grind from the corrected guest implementation, aligned with [draft 0dc3bf32](https://github.com/SHRINCS/shrincs-bip/tree/0dc3bf328c2e20527e726a8b09f76b4613740c7e). The feature only exposes the SHA-256 suite. The vendored sources are CC0.
 
 The opt-in dev-shrincs-claim feature registers the native development hook at 0x0102. Its input is a 32-byte public-key alias, a 32-byte already-resolved message, a 48-byte raw SHRINCS public key and one raw draft signature. The key alias must equal SHA256(raw_pk). The signature verifies the supplied 32 bytes with the empty draft context. Stateful and stateless signatures follow the draft discriminator and length checks. Success returns zero bytes. A malformed claim, mismatched alias or failed signature is a typed interface error and produces a failed EVM call.
 
