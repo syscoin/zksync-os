@@ -119,10 +119,10 @@ full_statement_verifier = { git = "https://github.com/matter-labs/zksync-airbend
 cli = { git = "https://github.com/matter-labs/zksync-airbender", rev = "af42767a2835411ba18a0f45a4e435d692faa8bf" }
 gpu_prover = { git = "https://github.com/matter-labs/zksync-airbender", rev = "af42767a2835411ba18a0f45a4e435d692faa8bf" }
 
-airbender-guest = { git = "https://github.com/syscoin/airbender-platform", rev = "b16a25d9a4b2002d76c14ee015d155a313632b7b" }
-airbender-host = { git = "https://github.com/syscoin/airbender-platform", rev = "b16a25d9a4b2002d76c14ee015d155a313632b7b", default-features = false }
-airbender-sdk = { git = "https://github.com/syscoin/airbender-platform", rev = "b16a25d9a4b2002d76c14ee015d155a313632b7b" }
-crypto = { git = "https://github.com/syscoin/airbender-platform", rev = "b16a25d9a4b2002d76c14ee015d155a313632b7b", package = "airbender-crypto", default-features = false }
+airbender-guest = { git = "https://github.com/syscoin/airbender-platform", rev = "878ce2bee9c26fa194d8e605d9417cd06ebc5441" }
+airbender-host = { git = "https://github.com/syscoin/airbender-platform", rev = "878ce2bee9c26fa194d8e605d9417cd06ebc5441", default-features = false }
+airbender-sdk = { git = "https://github.com/syscoin/airbender-platform", rev = "878ce2bee9c26fa194d8e605d9417cd06ebc5441" }
+crypto = { git = "https://github.com/syscoin/airbender-platform", rev = "878ce2bee9c26fa194d8e605d9417cd06ebc5441", package = "airbender-crypto", default-features = false }
 
 seq-macro = { version = "0.3.6", default-features = false }
 
