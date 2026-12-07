@@ -143,6 +143,21 @@ mod tests {
     }
 
     #[test]
+    fn compact_da_matches_direct_settlement_opening() {
+        let mut generator = SyscoinDACommitmentGenerator::new_in(Global);
+        generator.write(&[0x03, 0x00]);
+        generator.write(&[0xde, 0xad, 0xbe, 0xef]);
+        assert_eq!(
+            generator.finalize(&mut DummyOracle).as_u8_ref(),
+            &[
+                0x30, 0x97, 0x77, 0x46, 0x89, 0xeb, 0x3e, 0xfb, 0xa6, 0x68, 0x05, 0xc9, 0xd9, 0xe5,
+                0xae, 0x1b, 0x21, 0xb9, 0x8d, 0x66, 0x24, 0x34, 0xc1, 0x26, 0xda, 0x0b, 0xd2, 0xd5,
+                0xd5, 0xbf, 0x2d, 0x4b,
+            ],
+        );
+    }
+
+    #[test]
     fn compact_da_commitment_matches_one_chunk_boundary() {
         // SYSCOIN: The 31-byte length prefix must count toward the 2 MiB data-ID boundary.
         let payload = alloc::vec![0x5a; COMPACT_DA_CHUNK_BYTES - 31];
