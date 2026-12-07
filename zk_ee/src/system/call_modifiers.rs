@@ -11,4 +11,6 @@ pub enum CallModifier {
     ZKVMSystemStatic,
     EVMCallcode,
     EVMCallcodeStatic,
+    /// Entry into a contract verifier, with the EIP-8141 pure execution restrictions.
+    FrameProof,
 }

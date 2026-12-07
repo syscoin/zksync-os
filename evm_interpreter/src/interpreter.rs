@@ -4,6 +4,21 @@ use core::ops::Range;
 use errors::EvmSubsystemError;
 use native_resource_constants::STEP_NATIVE_COST;
 use ruint::aliases::B160;
+
+// Future instructions must explicitly opt into the verifier's pure context.
+#[cfg(feature = "dev-frame-vm")]
+fn pure_frame_opcode(op: u8) -> bool {
+    matches!(op,
+        0x00..=0x0b | 0x10..=0x1e | 0x20 | 0x34..=0x39 | 0x3d..=0x3e |
+        0x50..=0x53 | 0x56..=0x5b | 0x5e..=0x9f | 0xf3 | 0xfa | 0xfd)
+}
+
+// The v33 ECRECOVER hook evaluates only its input. If EIP-8151 is activated it must
+// be excluded here. Future hooks, including Syscoin system hooks, default to denied.
+#[cfg(feature = "dev-frame-vm")]
+fn pure_precompile(address: u16) -> bool {
+    matches!(address, 0x01..=0x11 | 0x0100)
+}
 use zk_ee::common_structs::system_hooks::HooksStorage;
 use zk_ee::memory::ArrayBuilder;
 use zk_ee::system::tracer::evm_tracer::EvmTracer;
@@ -147,6 +162,27 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                 .gas
                 .spend_gas_and_native(0, STEP_NATIVE_COST)
                 .and_then(|_| match opcode {
+                    #[cfg(feature = "dev-frame-vm")]
+                    op if self.is_frame_proof && !pure_frame_opcode(op) => {
+                        Err(EvmError::InvalidOpcode(op).into())
+                    }
+                    #[cfg(feature = "dev-frame-vm")]
+                    opcodes::STATICCALL if self.is_frame_proof => {
+                        use zk_ee::types_config::TryIntoLowAddress;
+                        let target = self
+                            .stack
+                            .peek_n(1)?
+                            .to_b160()
+                            .try_into_low()
+                            .and_then(|address| u16::try_from(address).ok());
+                        if target.is_some_and(|address| {
+                            pure_precompile(address) && hooks.find_call_hook(address).is_some()
+                        }) {
+                            self.static_call(external_call_dest)
+                        } else {
+                            Err(EvmError::InvalidOpcode(opcode).into())
+                        }
+                    }
                     opcodes::CREATE => self.create::<false>(system, external_call_dest, tracer),
                     opcodes::CREATE2 => self.create::<true>(system, external_call_dest, tracer),
                     opcodes::CALL => self.call(external_call_dest),

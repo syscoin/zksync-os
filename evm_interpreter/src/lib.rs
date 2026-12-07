@@ -102,6 +102,8 @@ pub struct Interpreter<'a, S: SystemTypes> {
     pub call_value: U256,
     /// Is interpreter call static.
     pub is_static: bool,
+    #[cfg(feature = "dev-frame-vm")]
+    pub(crate) is_frame_proof: bool,
     /// Is interpreter call executing construction code.
     pub is_constructor: bool,
     /// Indicating that EE is waiting for the result of some operation from the OS. `continue_after_preemption` will panic if this is None

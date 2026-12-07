@@ -246,7 +246,9 @@ impl<'a, 'b, S: EthereumLikeTypes> EvmRequest
             CallModifier::NoModifier => zksync_os_interface::tracing::CallModifier::NoModifier,
             CallModifier::Constructor => zksync_os_interface::tracing::CallModifier::Constructor,
             CallModifier::Delegate => zksync_os_interface::tracing::CallModifier::Delegate,
-            CallModifier::Static => zksync_os_interface::tracing::CallModifier::Static,
+            CallModifier::Static | CallModifier::FrameProof => {
+                zksync_os_interface::tracing::CallModifier::Static
+            }
             CallModifier::DelegateStatic => {
                 zksync_os_interface::tracing::CallModifier::DelegateStatic
             }
