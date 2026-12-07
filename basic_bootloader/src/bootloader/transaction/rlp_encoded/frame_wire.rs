@@ -115,7 +115,7 @@ impl<'a> Frame<'a> {
     }
 }
 
-// Only used for bounded PROOF headers and a pair of hashes, never for arbitrary calldata.
+// Proof headers are bounded by the scalar widths and the fixed claim size.
 fn list_size(length: usize) -> usize {
     length + estimate_list_length_encoding_len(length)
 }
@@ -259,7 +259,7 @@ impl<'a> FrameTransaction<'a> {
         hash.finalize()
     }
 
-    pub fn proof_digests(&self) -> impl Iterator<Item = [u8; 32]> {
+    pub fn proof_digests(&self) -> impl Iterator<Item = [u8; 32]> + 'a {
         self.frames().filter_map(|frame| {
             frame.proof().map(|(_, witness)| {
                 let mut hash = Keccak256::new();
