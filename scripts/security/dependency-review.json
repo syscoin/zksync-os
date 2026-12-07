@@ -14,7 +14,7 @@
       "manifest": "Cargo.toml",
       "target": "x86_64-unknown-linux-gnu",
       "lock_sha256": "545560f6382a7a53365cb0d0e03df67edeedd799237e541a2524a4980744bcc1",
-      "source_sha256": "0e05490d2479b6ca77e9f62f7d24380fb051f8d9d2a1244b62b9abcaf8f70c49",
+      "source_sha256": "b114d1909923180353711dffaaf1778bb424b57bf4b4916a190de85b08a5da68",
       "graph_sha256": "50b2a225434e8d46fe65dd555aa6af039c046e257bbb08f616164529ce86893c",
       "packages": {
         "crypto-bigint": {
@@ -60,7 +60,7 @@
       "manifest": "zksync_os/Cargo.toml",
       "target": "riscv32im-risc0-zkvm-elf",
       "lock_sha256": "d110bedb7773afad4b4e2ec5dceafcf4752f59c8e8526ac3c968fa4aef9691ec",
-      "source_sha256": "0e05490d2479b6ca77e9f62f7d24380fb051f8d9d2a1244b62b9abcaf8f70c49",
+      "source_sha256": "b114d1909923180353711dffaaf1778bb424b57bf4b4916a190de85b08a5da68",
       "graph_sha256": "438fd41b66e4a15845bca43b5f574e6c588779d7df7169c18a3369c41df7a0b9",
       "packages": {
         "crypto-bigint": {
