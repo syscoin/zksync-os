@@ -23,4 +23,19 @@ zksync_os_interface = { workspace = true }
 alloy-sol-types = { workspace = true }
 
 
+[dev-dependencies]
+serde_json.workspace = true
+zksync_os_runner = { path = "../zksync_os_runner" }
+basic_system = { path = "../basic_system", default-features = false, features = ["testing"] }
+
 [features]
+dev-frame-payment = ["dev-frame-inspection", "basic_bootloader/dev-frame-payment", "forward_system/dev-frame-payment"]
+dev-frame-inspection = ["basic_bootloader/dev-frame-inspection"]
+
+[[example]]
+name = "inspect_dev_frame"
+required-features = ["dev-frame-inspection"]
+
+[[example]]
+name = "private_payment_ledger"
+required-features = ["dev-frame-payment"]

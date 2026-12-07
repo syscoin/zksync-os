@@ -12,6 +12,9 @@ pub const P256_VERIFY_PREHASH_HOOK_ADDRESS_LOW: u16 = 0x0100;
 // SYSCOIN: fixed-parameter SLH-DSA-SHA2-128-24 verifier precompile.
 pub const SLH_DSA_SHA2_128_24_VERIFY_HOOK_ADDRESS_LOW: u16 = 0x0101;
 
+#[cfg(feature = "dev-shrincs-claim")]
+pub const DEV_SHRINCS_CLAIM_ADDRESS_LOW: u16 = 0x0102;
+
 pub const BLS12_G1ADD_ADDRESS_LOW: u16 = 0x0b;
 pub const BLS12_G1MSM_ADDRESS_LOW: u16 = 0x0c;
 pub const BLS12_G2ADD_ADDRESS_LOW: u16 = 0x0d;
@@ -36,6 +39,8 @@ pub const PRECOMPILE_ADDRESSES_LOWS: &[u16] = &[
     // SYSCOIN: Include 0x101 only in builds that compile the downstream verifier hook.
     #[cfg(feature = "slh_dsa_precompile")]
     SLH_DSA_SHA2_128_24_VERIFY_HOOK_ADDRESS_LOW,
+    #[cfg(feature = "dev-shrincs-claim")]
+    DEV_SHRINCS_CLAIM_ADDRESS_LOW,
     BLS12_G1ADD_ADDRESS_LOW,
     BLS12_G1MSM_ADDRESS_LOW,
     BLS12_G2ADD_ADDRESS_LOW,

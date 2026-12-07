@@ -114,6 +114,8 @@ pub fn precompile_name(low: u16) -> &'static str {
         0x0100 => "p256_verify",
         #[cfg(feature = "fri_precompile")]
         0x7003 => "fri_proof",
+        #[cfg(feature = "dev-shrincs-claim")]
+        0x0102 => "shrincs_dev",
         _ => {
             debug_assert!(false, "precompile_name: unexpected low-address {low:#06x}");
             "unknown"

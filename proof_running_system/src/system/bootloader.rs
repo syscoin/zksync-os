@@ -236,3 +236,17 @@ pub fn run_proving_inner<
 
     unsafe { core::mem::transmute(public_input) }
 }
+
+/// Entry point selected only by the separately named private payment binary.
+#[cfg(feature = "dev-frame-payment")]
+pub fn run_private_payment<I: NonDeterminismCSRSourceImplementation, L: Logger + Default>(
+) -> [u32; 8] {
+    u256::init();
+    let oracle = CsrBasedIOOracle::<I>::init();
+    let hash =
+        basic_bootloader::bootloader::transaction::rlp_encoded::dev_frame::payment::guest::run::<
+            super::ProofRunningSystemTypes<_, L>,
+        >(oracle)
+        .expect("invalid private payment block");
+    core::array::from_fn(|i| u32::from_le_bytes(hash[4 * i..4 * i + 4].try_into().unwrap()))
+}

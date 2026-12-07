@@ -1003,3 +1003,46 @@ mod tests {
         );
     }
 }
+
+/// Builds witness words for the separately named private payment guest.
+#[cfg(feature = "dev-frame-payment")]
+pub fn private_payment_witness<P: PreimageSource>(
+    chain: ChainConfig,
+    block: BlockContext,
+    tree: test_impl::InMemoryTree<false>,
+    preimages: P,
+    transaction: EncodedTx,
+    parent: ProofData<StorageCommitment>,
+) -> Result<(Vec<u32>, [u8; 32]), basic_bootloader::bootloader::errors::TxError> {
+    if parent.state_root_view.root != *tree.storage_tree.root()
+        || parent.state_root_view.next_free_slot != tree.storage_tree.next_free_slot
+    {
+        return Err(InvalidTransaction::InvalidStructure.into());
+    }
+    if !matches!(&transaction, EncodedTx::Rlp(raw,_) if matches!(raw.len(),1..=8192)) {
+        return Err(InvalidTransaction::InvalidEncoding.into());
+    }
+    let source = make_oracle_for_proofs_and_dumps_with_chain_config(
+        chain,
+        block,
+        tree,
+        preimages,
+        TxListSource {
+            transactions: vec![transaction].into(),
+        },
+        NoFriProofSidecar,
+        None,
+        Some(parent),
+        Some(DACommitmentScheme::BlobsAndPubdataKeccak256),
+        false,
+        true,
+    );
+    let oracle = ReadWitnessSource::new(source);
+    let reads = oracle.get_read_items();
+    let public =
+        basic_bootloader::bootloader::transaction::rlp_encoded::dev_frame::payment::guest::run::<
+            crate::system::system_types::ProverInputSystem,
+        >(oracle)?;
+    let words = reads.borrow().clone();
+    Ok((words, public))
+}

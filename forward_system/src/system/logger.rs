@@ -5,6 +5,9 @@ pub struct StdIOLogger;
 
 impl core::fmt::Write for StdIOLogger {
     fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        #[cfg(feature = "dev-frame-payment")]
+        let stdout = std::io::stderr();
+        #[cfg(not(feature = "dev-frame-payment"))]
         let stdout = std::io::stdout();
         let mut handle = stdout.lock();
         use std::io::Write;
@@ -16,6 +19,9 @@ impl core::fmt::Write for StdIOLogger {
 
 impl Logger for StdIOLogger {
     fn log_data(&mut self, src: impl ExactSizeIterator<Item = u8>) -> core::fmt::Result {
+        #[cfg(feature = "dev-frame-payment")]
+        let stdout = std::io::stderr();
+        #[cfg(not(feature = "dev-frame-payment"))]
         let stdout = std::io::stdout();
         let handle = stdout.lock();
         let mut handle = std::io::BufWriter::new(handle);
