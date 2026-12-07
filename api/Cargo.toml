@@ -24,3 +24,4 @@ alloy-sol-types = { workspace = true }
 
 
 [features]
+dev-frame-inspection = ["basic_bootloader/dev-frame-inspection"]

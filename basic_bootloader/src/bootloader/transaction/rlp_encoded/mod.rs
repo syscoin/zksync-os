@@ -21,7 +21,11 @@ use crate::bootloader::transaction::rlp_encoded::{
 };
 use zk_ee::utils::Bytes32;
 
+#[cfg(feature = "dev-frame-inspection")]
+pub mod dev_frame;
 mod eip_2718_tx_envelope;
+#[cfg(feature = "dev-frame-inspection")]
+use system_hooks::call_hooks::dev_shrincs_claim::verify_resolved_claim;
 pub mod rlp;
 mod transaction;
 pub mod transaction_types;
