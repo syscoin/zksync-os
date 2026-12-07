@@ -38,7 +38,8 @@ pub use transaction_types::eip_7702_tx::{AuthorizationEntry, AuthorizationList};
 use super::TxError;
 
 #[allow(dead_code)]
-#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(feature = "dev-frame-block"), derive(Copy))]
+#[derive(Clone, Debug)]
 pub(crate) enum RlpEncodedTxInner<'a> {
     Legacy(LegacyTXInner<'a>, LegacySignatureData<'a>),
     LegacyWithEIP155(LegacyTXInner<'a>, LegacySignatureData<'a>),
@@ -48,6 +49,13 @@ pub(crate) enum RlpEncodedTxInner<'a> {
     EIP7702(EIP7702Tx<'a>, EIP2718SignatureData<'a>),
     #[cfg(feature = "fri_precompile")]
     FriProof(FriProofTx<'a>, EIP2718SignatureData<'a>),
+    #[cfg(feature = "dev-frame-block")]
+    LocalFrame(
+        dev_frame::VerifiedFrameClaim,
+        &'a [u8],
+        ruint::aliases::U256,
+        &'a [u8],
+    ),
     Service(ServiceTx<'a>),
 }
 
@@ -117,6 +125,18 @@ impl<'a> RlpEncodedTxInner<'a> {
                         return Err(InvalidTransaction::InvalidChainId.into());
                     }
                     Ok((Self::FriProof(tx, sig_data), sig_hash))
+                }
+                #[cfg(feature = "dev-frame-block")]
+                6 => {
+                    let (claim, data, witness) =
+                        dev_frame::parse_local_call(input, expected_chain_id)
+                            .map_err(|_| InvalidTransaction::InvalidEncoding)?;
+                    if B160::from_be_bytes(claim.sender) != *from || claim.verify_data.len() != 64 {
+                        return Err(InvalidTransaction::InvalidEncoding.into());
+                    }
+                    let hash = Bytes32::from_array(claim.signature_hash);
+                    let unit_cap = claim.max_fee / ruint::aliases::U256::from(claim.max_gas);
+                    Ok((Self::LocalFrame(claim, data, unit_cap, witness), hash))
                 }
                 ServiceTx::TX_TYPE => {
                     // Check that from provided by oracle is BOOTLOADER_FORMAL_ADDRESS

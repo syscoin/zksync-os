@@ -276,6 +276,15 @@ const SENDER_ACCOUNT_INTRINSIC_PUBDATA: u64 = 32 /*key*/ + 1 /*account metadata*
 pub const L2_TX_INTRINSIC_PUBDATA: u64 =
     SENDER_ACCOUNT_INTRINSIC_PUBDATA + COINBASE_BALANCE_INTRINSIC_PUBDATA;
 
+#[cfg(feature = "dev-frame-block")]
+pub const LOCAL_CLAIM_NATIVE: u64 = 100_000_000;
+#[cfg(feature = "dev-frame-block")]
+pub const LOCAL_OWNER_PUBDATA: u64 = 64;
+#[cfg(feature = "dev-frame-block")]
+pub const LOCAL_OWNER_PROBE_NATIVE: u64 = WARM_STORAGE_READ_NATIVE_COST
+    + COLD_NEW_STORAGE_READ_NATIVE_COST
+    + blake2s_native_cost(b"zkSYS/SHRINCS/InstalledCommitment/dev1".len() + 20);
+
 /// L2 tx authorization intrinsic pubdata.
 pub const L2_TX_INTRINSIC_PUBDATA_PER_AUTHORIZATION: u64 = // Full diff compression:
     32 + // key

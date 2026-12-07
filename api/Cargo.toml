@@ -24,4 +24,11 @@ alloy-sol-types = { workspace = true }
 
 
 [features]
+dev-frame-block = ["dev-frame-inspection", "basic_bootloader/dev-frame-block"]
 dev-frame-inspection = ["basic_bootloader/dev-frame-inspection"]
+
+[dev-dependencies]
+zksync_os_runner = { path = "../zksync_os_runner" }
+forward_system = { path = "../forward_system", default-features = false, features = ["testing"] }
+bincode = "1.3"
+tempfile = "3"

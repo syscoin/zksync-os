@@ -10004,11 +10004,14 @@ dependencies = [
  "alloy-sol-types",
  "basic_bootloader",
  "basic_system",
+ "bincode 1.3.3",
  "evm_interpreter",
  "forward_system",
  "ruint",
+ "tempfile",
  "zk_ee",
  "zksync_os_interface",
+ "zksync_os_runner",
 ]
 
 [[package]]

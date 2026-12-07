@@ -47,9 +47,9 @@ fn wots_root(
     pk_type: u8,
 ) -> Hash {
     let mut chains = [0u8; WOTS_TW_CHAINS_SIZE];
-    for (i, (&index, value)) in idx.iter().zip(values.chunks_exact(N)).enumerate() {
+    for (i, (&index, value)) in idx.iter().zip(values.as_chunks::<N>().0).enumerate() {
         adrs.set_payload1(i as u32);
-        let mut node: Hash = value.try_into().unwrap();
+        let mut node = *value;
         adrs.set_type(chain_type);
         for step in index..15 {
             adrs.set_payload2(step);
