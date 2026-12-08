@@ -285,11 +285,15 @@ impl<'a> FrameTransaction<'a> {
     }
 
     pub fn transaction_hash(&self) -> [u8; 32] {
+        self.transaction_hash_from_signature(&self.signature_hash())
+    }
+
+    pub(crate) fn transaction_hash_from_signature(&self, signature_hash: &[u8; 32]) -> [u8; 32] {
         let mut hash = Keccak256::new();
         hash.write_byte(TYPE);
         // Each 32-byte RLP string has a one-byte length prefix.
         apply_list_length_encoding(2 * (1 + 32), &mut hash);
-        apply_bytes_encoding(&self.signature_hash(), &mut hash);
+        apply_bytes_encoding(signature_hash, &mut hash);
         apply_bytes_encoding(&self.witness_hash(), &mut hash);
         hash.finalize()
     }

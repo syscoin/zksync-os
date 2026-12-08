@@ -271,4 +271,6 @@ impl ValidatedFrames<'_, '_> {
 pub struct ExecutedFrames {
     pub payer: B160,
     pub results: ArrayVec<FrameResult, MAX_FRAMES>,
+    pub block_execution_gas: u64,
+    pub state_gas: u64,
 }

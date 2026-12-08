@@ -12,6 +12,7 @@ use zk_ee::system::{
 #[derive(Debug)]
 pub struct RehearsedExecution {
     pub frames: ExecutedFrames,
+    pub(super) signature_hash: [u8; 32],
     pub settlement: Settlement,
     pub payer_balance_after_settlement: U256,
 }
@@ -167,9 +168,12 @@ where
             )
         })?;
         Ok(Some(RehearsedExecution {
+            signature_hash: system.frame_transaction.as_ref().unwrap().sig_hash,
             frames: ExecutedFrames {
                 payer: reservation.payer,
                 results,
+                block_execution_gas: settlement.block_execution_gas,
+                state_gas: settlement.state_gas,
             },
             settlement,
             payer_balance_after_settlement,

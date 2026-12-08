@@ -1,5 +1,6 @@
 //! Rehearses the contract-defined validation prefix inside a disposable system journal.
 mod body;
+mod ordinary;
 use super::*;
 use crate::bootloader::transaction::rlp_encoded::frame_wire::{
     constraints::ValidatedFrames, FrameMode,
@@ -34,7 +35,7 @@ where
         tracer: &mut impl Tracer<S>,
         validator: &mut impl TxValidator<S>,
     ) -> Result<Option<VerifiedFeeReservation>, BootloaderSubsystemError> {
-        Ok(Self::run_contract_frames::<false>(
+        Ok(Self::run_contract_frames::<false, false>(
             system, hooks, memories, envelope, resources, tracer, validator,
         )?
         .map(|(reservation, _)| reservation))
@@ -51,13 +52,13 @@ where
         tracer: &mut impl Tracer<S>,
         validator: &mut impl TxValidator<S>,
     ) -> Result<Option<RehearsedExecution>, BootloaderSubsystemError> {
-        Ok(Self::run_contract_frames::<true>(
+        Ok(Self::run_contract_frames::<true, false>(
             system, hooks, memories, envelope, resources, tracer, validator,
         )?
         .and_then(|(_, execution)| execution))
     }
 
-    fn run_contract_frames<const COMPLETE: bool>(
+    fn run_contract_frames<const COMPLETE: bool, const PERSIST: bool>(
         system: &mut System<S>,
         hooks: &mut HooksStorage<S, S::Allocator>,
         mut memories: RunnerMemoryBuffers<'_>,
@@ -112,7 +113,7 @@ where
             authority: FrameAuthority::default(),
             storage: zk_ee::system::frame_context::FrameStorage::new(alloc.clone()),
         };
-        // The enclosing trial discards the entire temporary context and all state changes.
+        // Validation failure always unwinds the complete transaction, including factory deployment.
         let journal = system.start_global_frame()?;
         system.frame_transaction = Some(Box::new_in(ctx, alloc));
         let result = (|| {
@@ -318,7 +319,8 @@ where
         })();
         system.io.select_frame_transient_scope(None);
         system.frame_transaction = None;
-        system.finish_global_frame(Some(&journal))?;
+        let commit = PERSIST && matches!(&result, Ok(Some((_, Some(_)))));
+        system.finish_global_frame((!commit).then_some(&journal))?;
         result
     }
 }
