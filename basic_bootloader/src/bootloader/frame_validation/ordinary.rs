@@ -33,6 +33,16 @@ where
         system: &mut System<S>,
     ) -> Result<bool, BootloaderSubsystemError> {
         let chain = system.get_chain_id();
+        #[cfg(feature = "zksys-5757")]
+        if chain != profile::ZKSYS_CHAIN_ID
+            || system.get_chain_config().pubdata_content()
+                != zk_ee::common_structs::da_commitment_scheme::PubdataContent::FullPubdata
+        {
+            return Err(
+                internal_error!("zkSYS release requires chain 5757 and full pubdata").into(),
+            );
+        }
+        #[cfg(not(feature = "zksys-5757"))]
         if chain != 31_337 {
             return Ok(false);
         }
@@ -45,7 +55,13 @@ where
             &BOOTLOADER_FORMAL_ADDRESS,
             &Bytes32::from_array(profile::MARKER_SLOT),
         )?;
-        Ok(profile::from_marker(chain, value.as_u8_array()) == profile::FrameProfile::Canonical)
+        let canonical =
+            profile::from_marker(chain, value.as_u8_array()) == profile::FrameProfile::Canonical;
+        #[cfg(feature = "zksys-5757")]
+        if !canonical {
+            return Err(internal_error!("missing zkSYS mainnet frame profile").into());
+        }
+        Ok(canonical)
     }
 
     pub(crate) fn process_canonical_block_transaction<'a, Config: BasicBootloaderExecutionConfig>(

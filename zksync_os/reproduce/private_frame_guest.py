@@ -15,7 +15,9 @@ SDK = "aedd616f8dd49d448099271c284e9df21d489e49"
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path, help="OS checkout at its release mount point")
-    root = parser.parse_args().checkout.resolve(strict=True)
+    parser.add_argument("--deployment", choices=("private", "5757"), default="private")
+    args = parser.parse_args()
+    root = args.checkout.resolve(strict=True)
     guest = root / "zksync_os"
 
     rustc = subprocess.check_output(["rustc", "-vV"], cwd=guest, text=True).splitlines()
@@ -44,9 +46,13 @@ def main():
     for option in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_RISCV32IM_RISC0_ZKVM_ELF_RUSTFLAGS", "CARGO_TARGET_DIR"):
         env.pop(option, None)
     env.update({"CARGO_INCREMENTAL": "0", "CARGO_PROFILE_RELEASE_DEBUG": "false", "ZKSYNC_USE_CUDA_STUBS": "true"})
+    app, feature = {
+        "private": ("canonical_frame_private", "dev-frame-vm"),
+        "5757": ("canonical_frame_5757", "zksys-5757"),
+    }[args.deployment]
     subprocess.run([
-        "cargo", "airbender", "build", "--app-name", "canonical_frame_private", "--release", "--",
-        "--locked", "--features", "proving,production,multiblock-batch,dev-frame-vm",
+        "cargo", "airbender", "build", "--app-name", app, "--release", "--",
+        "--locked", "--features", "proving,production,multiblock-batch," + feature,
     ], cwd=guest, env=env, check=True)
 
 

@@ -1,4 +1,4 @@
-#![cfg(feature = "dev-frame-vm")]
+#![cfg(all(feature = "dev-frame-vm", not(feature = "zksys-5757")))]
 use alloy::{hex, primitives::Address};
 use basic_bootloader::bootloader::transaction::rlp_encoded::frame_wire::{
     profile, FrameTransaction,

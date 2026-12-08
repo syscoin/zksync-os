@@ -359,6 +359,17 @@ where
             }
         }
 
+        #[cfg(feature = "zksys-5757")]
+        {
+            use crate::bootloader::transaction::rlp_encoded::frame_wire::profile::NEVM_CHAIN_ID;
+            // GenesisUpgrade initializes SystemContext during block one. Check the resulting
+            // authenticated storage on every block, including blocks with no transactions.
+            if super::post_tx_op::read_settlement_layer_chain_id(&mut system.io)
+                != ruint::aliases::U256::from(NEVM_CHAIN_ID)
+            {
+                return Err(internal_error!("zkSYS must settle directly to NEVM 57").into());
+            }
+        }
         cycle_marker::end!("run_tx_loop");
 
         Ok(())

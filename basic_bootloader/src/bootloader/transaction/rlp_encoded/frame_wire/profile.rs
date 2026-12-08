@@ -16,6 +16,14 @@ pub const CANONICAL_MARKER: [u8; 32] = [
     0x82, 0x31, 0x9d, 0xe9, 0x1d, 0xc4, 0xf8, 0x62, 0x37, 0x56, 0x0f, 0xa1, 0x2f, 0xd2, 0x56, 0x62,
 ];
 
+pub const ZKSYS_CHAIN_ID: u64 = 5757;
+pub const NEVM_CHAIN_ID: u64 = 57;
+/// SHA256 of ASCII zkSYS/EIP8141/d44d2fd4/5757/NEVM57/v1.
+pub const ZKSYS_MARKER: [u8; 32] = [
+    0xf7, 0x20, 0x21, 0x8f, 0xa2, 0x8b, 0xa6, 0x23, 0xde, 0x48, 0xc9, 0xdc, 0xd9, 0x15, 0x4c, 0xc4,
+    0x0b, 0xbd, 0x14, 0xe2, 0xec, 0xe3, 0xb8, 0x84, 0x79, 0xe0, 0xea, 0x89, 0x8b, 0x23, 0xf7, 0x20,
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameProfile {
     Disabled,
@@ -29,6 +37,8 @@ pub fn from_marker(chain_id: u64, marker: [u8; 32]) -> FrameProfile {
         return FrameProfile::Disabled;
     }
     match (chain_id, marker) {
+        #[cfg(feature = "zksys-5757")]
+        (ZKSYS_CHAIN_ID, ZKSYS_MARKER) => FrameProfile::Canonical,
         (31337, LEGACY_MARKER) => FrameProfile::Legacy,
         (31337, CANONICAL_MARKER) => FrameProfile::Canonical,
         _ => FrameProfile::Unsupported,

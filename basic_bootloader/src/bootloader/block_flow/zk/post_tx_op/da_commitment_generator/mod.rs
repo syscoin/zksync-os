@@ -46,6 +46,10 @@ pub fn da_commitment_generator_from_scheme<A: Allocator + Clone + 'static, O: IO
     pubdata_content: PubdataContent,
     alloc: A,
 ) -> Result<Box<dyn DACommitmentGenerator<O>, A>, InternalError> {
+    #[cfg(feature = "zksys-5757")]
+    if da_commitment_scheme != DACommitmentScheme::SyscoinPoDA {
+        return Err(internal_error!("zkSYS release requires Syscoin PoDA"));
+    }
     match da_commitment_scheme {
         DACommitmentScheme::BlobsAndPubdataKeccak256 => Ok(alloc::boxed::Box::new_in(
             Keccak256CommitmentGenerator::new(),

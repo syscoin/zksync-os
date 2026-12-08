@@ -1,0 +1,58 @@
+name: zkSYS 5757 guest
+on:
+  pull_request:
+    paths:
+      - '**/*.rs'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - zksync_os/reproduce/private_frame_guest.py
+      - .github/workflows/zksys-mainnet-frame.yml
+      - .github/actions/setup-toolchain/action.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_DEBUG: "false"
+  ZKSYNC_USE_CUDA_STUBS: "true"
+jobs:
+  build:
+    if: github.repository == 'syscoin/zksync-os'
+    runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        replica: [a, b]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-toolchain
+      - name: Build pinned release program
+        run: python3 zksync_os/reproduce/private_frame_guest.py --deployment 5757 "$GITHUB_WORKSPACE"
+      - name: Record artifact checksums
+        working-directory: zksync_os/dist/canonical_frame_5757
+        run: sha256sum app.bin app.text app.elf manifest.toml > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zksys-5757-guest-${{ matrix.replica }}
+          path: zksync_os/dist/canonical_frame_5757
+          if-no-files-found: error
+      - name: Check profile selection and replay the guest
+        if: matrix.replica == 'a'
+        env:
+          ZKSYS_5757_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
+        run: cargo test --release --locked -p zksync_os_api --features zksys-5757 --test zksys_mainnet_profile -- --nocapture
+  compare:
+    needs: build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: zksys-5757-guest-*
+      - name: Verify both independent builds
+        run: |
+          for dir in zksys-5757-guest-a zksys-5757-guest-b; do
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+          done
+          cmp zksys-5757-guest-a/SHA256SUMS zksys-5757-guest-b/SHA256SUMS
