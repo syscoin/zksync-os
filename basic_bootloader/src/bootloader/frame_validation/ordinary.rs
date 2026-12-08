@@ -32,6 +32,7 @@ where
     pub(crate) fn canonical_block_profile(
         system: &mut System<S>,
     ) -> Result<bool, BootloaderSubsystemError> {
+        // SYSCOIN: A release witness cannot select another chain, DA mode, or authorization profile.
         let chain = system.get_chain_id();
         #[cfg(feature = "zksys-5757")]
         if chain != profile::ZKSYS_CHAIN_ID

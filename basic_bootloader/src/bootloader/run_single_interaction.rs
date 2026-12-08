@@ -192,6 +192,7 @@ where
                 system, hooks, memories, envelope, index, resources, tracer, validator,
             );
         }
+        // SYSCOIN: The SHRINCS authorization must belong to the chain selected at build time.
         #[cfg(feature = "zksys-5757")]
         let expected_chain = transaction::rlp_encoded::frame_wire::profile::ZKSYS_CHAIN_ID;
         #[cfg(not(feature = "zksys-5757"))]

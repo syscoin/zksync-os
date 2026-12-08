@@ -16,6 +16,7 @@ pub const CANONICAL_MARKER: [u8; 32] = [
     0x82, 0x31, 0x9d, 0xe9, 0x1d, 0xc4, 0xf8, 0x62, 0x37, 0x56, 0x0f, 0xa1, 0x2f, 0xd2, 0x56, 0x62,
 ];
 
+// SYSCOIN: The genesis profile binds both chain identities and the supported frame format.
 pub const ZKSYS_CHAIN_ID: u64 = 5757;
 pub const NEVM_CHAIN_ID: u64 = 57;
 /// SHA256 of ASCII zkSYS/EIP8141/d44d2fd4/5757/NEVM57/v1.
