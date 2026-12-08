@@ -53,7 +53,7 @@ where
         )
     }
 
-    fn run_single_interaction_as<'a>(
+    pub(super) fn run_single_interaction_as<'a>(
         system: &mut System<S>,
         system_functions: &mut HooksStorage<S, S::Allocator>,
         memories: RunnerMemoryBuffers<'a>,
@@ -180,7 +180,9 @@ where
         let target = B160::from_be_bytes(*frame.target.unwrap_or(tx.header().sender));
         let units = Ergs(frame.execution_limit * evm_interpreter::ERGS_PER_GAS);
         tx_resources.charge(&S::Resources::from_ergs(units))?;
-        if frame.execution_limit < 2600
+        // EIP-8038 reprices cold account access for the canonical frame fork.
+        const PROOF_COLD_ENTRY_GAS: u64 = 3_000;
+        if frame.execution_limit < PROOF_COLD_ENTRY_GAS
             || target
                 .try_into_low()
                 .and_then(|n| u16::try_from(n).ok())
@@ -234,7 +236,7 @@ where
                 frame.data
             };
             let mut frame_resources = S::Resources::from_ergs(Ergs(
-                (frame.execution_limit - 2600) * evm_interpreter::ERGS_PER_GAS,
+                (frame.execution_limit - PROOF_COLD_ENTRY_GAS) * evm_interpreter::ERGS_PER_GAS,
             ));
             tx_resources.give_native_to(&mut frame_resources);
             let mut outcome = Self::run_single_interaction_as(

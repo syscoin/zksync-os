@@ -167,6 +167,8 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                         Err(EvmError::InvalidOpcode(op).into())
                     }
                     #[cfg(feature = "dev-frame-vm")]
+                    op @ (0xaa | 0xb0..=0xb4) => self.frame_opcode(op, system),
+                    #[cfg(feature = "dev-frame-vm")]
                     opcodes::STATICCALL if self.is_frame_proof => {
                         use zk_ee::types_config::TryIntoLowAddress;
                         let target = self

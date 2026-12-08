@@ -22,6 +22,8 @@ pub mod block_header;
 pub mod config;
 pub mod constants;
 pub mod errors;
+#[cfg(feature = "dev-frame-vm")]
+pub mod frame_validation;
 #[cfg(feature = "fri_precompile")]
 pub mod fri_host_verifier;
 #[cfg(feature = "fri_precompile")]

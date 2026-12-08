@@ -51,6 +51,14 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
         self.gas
             .spend_gas_and_native(gas_constants::BASE, GASPRICE_NATIVE_COST)?;
         // gas_price returns ruint::aliases::U256, convert
+        #[cfg(feature = "dev-frame-vm")]
+        let price = U256::from(
+            system
+                .frame_transaction
+                .as_ref()
+                .map_or_else(|| system.get_gas_price(), |ctx| ctx.gas_price),
+        );
+        #[cfg(not(feature = "dev-frame-vm"))]
         let price = U256::from(system.get_gas_price());
         self.stack.push(&price)?;
         Ok(())
@@ -66,6 +74,16 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
     }
 
     pub fn origin(&mut self, system: &mut System<S>) -> InstructionResult {
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(ctx) = &system.frame_transaction {
+            self.gas
+                .spend_gas_and_native(gas_constants::BASE, ORIGIN_NATIVE_COST)?;
+            return self.stack.push_b160(if ctx.current().mode == 2 {
+                ctx.sender
+            } else {
+                ruint::aliases::B160::from_limbs([0xaa, 0, 0])
+            });
+        }
         #[cfg(feature = "eip-7645")]
         {
             let _ = system;

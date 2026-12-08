@@ -19,6 +19,22 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
+    frame_conformance:
+        name: Private frame conformance
+        if: github.repository == 'syscoin/zksync-os'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions-rust-lang/setup-rust-toolchain@v1
+              with:
+                  rustflags: ""
+            - name: Test the transaction wire and account validation
+              run: |
+                  cargo test --locked -p basic_bootloader --test frame_wire
+                  cargo test --locked -p zksync_os_api --features dev-frame-vm --test frame_contract_vm
+            - name: Check the proof guest target
+              run: cargo check --locked -p basic_bootloader --no-default-features --features dev-frame-vm --target riscv32im-risc0-zkvm-elf -Zbuild-std=core,alloc,compiler_builtins,panic_abort -Zbuild-std-features=compiler-builtins-mem
+
     tests:
         name: tests
         runs-on: [matterlabs-ci-runner-high-performance]
