@@ -39,16 +39,16 @@ where
             || system.get_chain_config().pubdata_content()
                 != zk_ee::common_structs::da_commitment_scheme::PubdataContent::FullPubdata
         {
-            return Err(
-                zk_ee::internal_error!("zkSYS release requires chain 5757 and full pubdata").into(),
-            );
+            return Err(zk_ee::internal_error!(
+                "zkSYS release requires chain 5757 and full pubdata"
+            )
+            .into());
         }
         #[cfg(not(feature = "zksys-5757"))]
         if chain != 31_337 {
             return Ok(false);
         }
-        // This read is outside the candidate transaction journal. Every attempt in this block
-        // uses the same parent-selected parser, even if the first attempt is an upgrade.
+        // Every attempt uses the parent's marker, even when an upgrade runs first.
         let mut resources = S::Resources::FORMAL_INFINITE;
         let value = system.io.storage_read::<false>(
             ExecutionEnvironmentType::NoEE,
