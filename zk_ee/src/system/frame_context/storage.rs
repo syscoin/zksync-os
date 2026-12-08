@@ -8,7 +8,7 @@ use core::alloc::Allocator;
 use ruint::aliases::B160;
 
 const SLOT_STATE_GAS: u64 = 64 * 1530;
-type Slot = (B160, Bytes32);
+use crate::common_structs::WarmStorageKey as Slot;
 
 struct Undo {
     slot: Slot,
@@ -44,9 +44,10 @@ impl<A: Allocator + Clone> FrameStorage<A> {
         &mut self,
         frame: usize,
         authority: &mut FrameAuthority,
-        slot: Slot,
+        (address, key): (B160, Bytes32),
         change: SlotChange,
     ) -> bool {
+        let slot = Slot { address, key };
         let Ok(frame) = u8::try_from(frame) else {
             return false;
         };
@@ -113,7 +114,7 @@ mod tests {
     fn state_pool_ownership_survives_nested_and_atomic_rollback() {
         let mut ledger = FrameStorage::new(Global);
         let slot = (B160::ZERO, Bytes32::ZERO);
-        let other = (B160::from(1), Bytes32::ZERO);
+        let other = (B160::from_limbs([1, 0, 0]), Bytes32::ZERO);
         let mut authority = FrameAuthority {
             state_gas_left: 2 * SLOT_STATE_GAS,
             ..Default::default()
@@ -139,7 +140,7 @@ mod tests {
         assert!(!ledger.apply(
             3,
             &mut authority,
-            (B160::from(2), Bytes32::ZERO),
+            (B160::from_limbs([2, 0, 0]), Bytes32::ZERO),
             SlotChange::Allocate
         ));
         assert_eq!(ledger.snapshot(), batch);

@@ -335,7 +335,7 @@ fn check_frame_storage(system: &mut System<ForwardRunningSystem>) {
         utils::Bytes32,
     };
 
-    let address = B160::from(0xfeed_u64);
+    let address = B160::from_limbs([0xfeed, 0, 0]);
     let slot = Bytes32::ZERO;
     let value = Bytes32::from_array([1; 32]);
     system.io.begin_next_tx();
