@@ -158,6 +158,9 @@ fn run(reference: &str) {
     let mut history = [U256::ZERO; 256];
     let mut prior = None;
     let mut state_after = None;
+    #[cfg(feature = "zksys-5757")]
+    let (initial_tree, initial_preimages, mut batch_blocks) =
+        (tree.clone(), pre.clone(), Vec::new());
     for (i, v) in reference["transactions"]
         .as_array()
         .unwrap()
@@ -387,6 +390,110 @@ fn run(reference: &str) {
                 );
             }
         }
+        #[cfg(feature = "zksys-5757")]
+        batch_blocks.push((
+            context,
+            EncodedTx::Rlp(raw.clone(), from),
+            out.header.hash().0,
+        ));
         prior = Some(raw);
     }
+    #[cfg(feature = "zksys-5757")]
+    if let Some(dist) = std::env::var_os("ZKSYS_5757_GUEST") {
+        check_combined_wallet_batch(
+            initial_tree,
+            initial_preimages,
+            batch_blocks,
+            state_after,
+            dist,
+        );
+    }
+}
+
+#[cfg(feature = "zksys-5757")]
+fn check_combined_wallet_batch(
+    tree: InMemoryTree<false>,
+    preimage_source: InMemoryPreimageSource,
+    blocks: Vec<(BlockContext, EncodedTx, [u8; 32])>,
+    last_state: Option<Bytes32>,
+    dist: std::ffi::OsString,
+) {
+    use forward_system::run::{
+        generate_batch_proof_input, test_impl::InMemoryBatchState, BatchBlockInput,
+        StorageCommitment,
+    };
+    use zk_ee::common_structs::{DACommitmentScheme, ProofData};
+    let block_hashes: Vec<_> = blocks.iter().map(|(_, _, hash)| *hash).collect();
+    let proof_data = ProofData {
+        state_root_view: StorageCommitment {
+            root: *tree.storage_tree.root(),
+            next_free_slot: tree.storage_tree.next_free_slot,
+        },
+        last_block_timestamp: blocks[0].0.timestamp - 1,
+    };
+    let blocks = blocks
+        .into_iter()
+        .map(|(block_context, tx, _)| BatchBlockInput {
+            block_context,
+            tx_source: TxListSource {
+                transactions: vec![tx].into(),
+            },
+        })
+        .collect();
+    let config = ChainConfig::new(profile::ZKSYS_CHAIN_ID, false, 1 << 24).unwrap();
+    let generated = generate_batch_proof_input(
+        proof_data,
+        InMemoryBatchState {
+            tree,
+            preimage_source,
+        },
+        blocks,
+        DACommitmentScheme::SyscoinPoDA,
+        config,
+    )
+    .unwrap();
+    assert_eq!(
+        generated.batch_output.number_of_layer_2_txs,
+        U256::from(block_hashes.len())
+    );
+    assert_eq!(
+        generated
+            .block_outputs
+            .iter()
+            .map(|out| out.header.hash().0)
+            .collect::<Vec<_>>(),
+        block_hashes
+    );
+    if let Some(state) = last_state {
+        assert_eq!(generated.batch_public_input.state_after, state);
+    }
+    let replay = zksync_os_runner::Runner::new(dist.into())
+        .with_cycles(500_000_000)
+        .run(&generated.prover_input);
+    let statement = generated.batch_public_input.hash();
+    assert_eq!(
+        replay
+            .output
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>(),
+        statement
+    );
+    if let Some(dir) = std::env::var_os("ZKSYS_TEST_WITNESS_DIRECTORY") {
+        let dir = std::path::PathBuf::from(dir);
+        let bytes: Vec<_> = generated
+            .prover_input
+            .iter()
+            .copied()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        std::fs::write(dir.join("words.le32"), bytes).unwrap();
+        std::fs::write(dir.join("public-input.bin"), statement).unwrap();
+    }
+    eprintln!(
+        "5757 combined funded guest: {} words, {} cycles, {}",
+        generated.prover_input.len(),
+        replay.block_effective.unwrap(),
+        hex::encode(statement)
+    );
 }

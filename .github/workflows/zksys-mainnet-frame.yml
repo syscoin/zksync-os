@@ -5,6 +5,7 @@ on:
       - '**/*.rs'
       - '**/Cargo.toml'
       - '**/Cargo.lock'
+      - zksync_os/reproduce/zksys-5757.toml
       - zksync_os/reproduce/private_frame_guest.py
       - .github/workflows/zksys-mainnet-frame.yml
       - .github/actions/setup-toolchain/action.yml
@@ -17,7 +18,7 @@ env:
   ZKSYNC_USE_CUDA_STUBS: "true"
 jobs:
   build:
-    if: github.repository == 'syscoin/zksync-os'
+    if: github.repository == 'syscoin/zksync-os' && (github.event_name == 'workflow_dispatch' || github.head_ref == 'syscoin/v33-mainnet-frame-5757')
     runs-on: ubuntu-26.04
     strategy:
       matrix:
@@ -32,7 +33,16 @@ jobs:
         run: python3 zksync_os/reproduce/private_frame_guest.py --deployment 5757 "$GITHUB_WORKSPACE"
       - name: Record artifact checksums
         working-directory: zksync_os/dist/canonical_frame_5757
-        run: sha256sum app.bin app.text app.elf manifest.toml > SHA256SUMS
+        run: |
+          sha256sum app.bin app.text app.elf manifest.toml > SHA256SUMS
+          python3 - <<'PYTHON'
+          import hashlib, pathlib, tomllib
+          pins = tomllib.loads(pathlib.Path("../../reproduce/zksys-5757.toml").read_text())
+          for name, digest in pins["artifacts"].items():
+              actual = hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest()
+              if actual != digest:
+                  raise SystemExit(f"{name}: expected {digest}, got {actual}")
+          PYTHON
       - uses: actions/upload-artifact@v4
         with:
           name: zksys-5757-guest-${{ matrix.replica }}
