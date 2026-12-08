@@ -7,3 +7,5 @@ pub mod dev_frame;
 pub mod helpers;
 
 pub use basic_bootloader::bootloader::block_flow::zk::receipt::frame as frame_receipt;
+
+pub use basic_bootloader::bootloader::transaction::rlp_encoded::frame_wire::profile as frame_profile;

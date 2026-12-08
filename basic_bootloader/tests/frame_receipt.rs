@@ -228,3 +228,25 @@ fn failed_atomic_group_preserves_execution_and_can_only_skip_the_remainder() {
         assert_eq!(settle(&inconsistent), Err(Error::InvalidStatus));
     }
 }
+
+#[test]
+fn private_receipt_format_requires_the_exact_chain_and_proved_marker() {
+    use basic_bootloader::bootloader::transaction::rlp_encoded::frame_wire::profile::*;
+    assert_eq!(
+        hex::encode(marker_key().as_u8_ref()),
+        "0180a66fbcaa3faa511a69877c038bc5a705dafcb0dc608c9d5bbc26a10821c9"
+    );
+    assert_eq!(from_marker(31337, [0; 32]), FrameProfile::Disabled);
+    assert_eq!(from_marker(31337, LEGACY_MARKER), FrameProfile::Legacy);
+    assert_eq!(
+        from_marker(31337, CANONICAL_MARKER),
+        FrameProfile::Canonical
+    );
+    for id in [5757, 57570, 57001] {
+        assert_eq!(from_marker(id, CANONICAL_MARKER), FrameProfile::Unsupported);
+        assert_eq!(from_marker(id, LEGACY_MARKER), FrameProfile::Unsupported);
+    }
+    let mut wrong = CANONICAL_MARKER;
+    wrong[0] ^= 1;
+    assert_eq!(from_marker(31337, wrong), FrameProfile::Unsupported);
+}
