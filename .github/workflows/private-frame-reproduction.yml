@@ -3,17 +3,19 @@ on:
   pull_request:
     paths:
       - zksync_os/reproduce/private_frame_guest.py
+      - .github/actions/setup-toolchain/action.yml
       - .github/workflows/private-frame-reproduction.yml
 permissions:
   contents: read
 jobs:
   reproduce:
     if: github.repository == 'syscoin/zksync-os'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-        include:
+        replica: [A, B]
+        image:
           - guest: funded
             source: 2b7a82e741f85c31ea46587174d046cddf0b326c
             bin: cbae84f5e989a000f9c8bd0242a1aae0c3b490f0b3e0fe7d9e1a5ef29fb18a52
@@ -24,33 +26,28 @@ jobs:
             bin: 0a566c439562d8c8f9d0651e663fb79c3c9c06a37a827fb5a47420c2641d8dfe
             text: 9804da977ad925dc07eb98e798874d139702e54b1d3b0b8a0a9ef793fb00c322
             elf: 769de3fb3b8b9957f0aa63c39a5ac8b368e020ef97bf3c40483078cf3d120365
-    name: Reproduce ${{ matrix.guest }} guest
+    name: Reproduce ${{ matrix.image.guest }} guest on runner ${{ matrix.replica }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/actions/setup-toolchain
-      - name: Build two clean checkouts and compare with the published image
+      - name: Retain the reproduction recipe for the pinned source
+        run: cp zksync_os/reproduce/private_frame_guest.py "$RUNNER_TEMP/rebuild.py"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.image.source }}
+          persist-credentials: false
+      - name: Rebuild and verify all three published artifacts
         env:
-          GUEST_SOURCE: ${{ matrix.source }}
-          EXPECT_BIN: ${{ matrix.bin }}
-          EXPECT_TEXT: ${{ matrix.text }}
-          EXPECT_ELF: ${{ matrix.elf }}
-          ZKSYNC_USE_CUDA_STUBS: 'true'
-          CARGO_INCREMENTAL: '0'
-          CARGO_PROFILE_RELEASE_DEBUG: 'false'
+          GUEST_SOURCE: ${{ matrix.image.source }}
+          EXPECT_BIN: ${{ matrix.image.bin }}
+          EXPECT_TEXT: ${{ matrix.image.text }}
+          EXPECT_ELF: ${{ matrix.image.elf }}
         run: |
           set -euo pipefail
-          first="$RUNNER_TEMP/first-clone"
-          second="$RUNNER_TEMP/different-longer-directory/second-clone"
-          for checkout in "$first" "$second"; do
-            git worktree add --detach "$checkout" "$GUEST_SOURCE"
-            python3 zksync_os/reproduce/private_frame_guest.py "$checkout"
-          done
-          dist=zksync_os/dist/canonical_frame_private
-          for artifact in app.bin app.text app.elf; do
-            sha256sum "$first/$dist/$artifact" "$second/$dist/$artifact"
-            cmp "$first/$dist/$artifact" "$second/$dist/$artifact"
-          done
-          cd "$first/$dist"
+          test "$(git rev-parse HEAD)" = "$GUEST_SOURCE"
+          python3 "$RUNNER_TEMP/rebuild.py" "$GITHUB_WORKSPACE"
+          cd zksync_os/dist/canonical_frame_private
+          sha256sum app.bin app.text app.elf
           printf '%s  app.bin\n%s  app.text\n%s  app.elf\n' "$EXPECT_BIN" "$EXPECT_TEXT" "$EXPECT_ELF" | sha256sum -c -

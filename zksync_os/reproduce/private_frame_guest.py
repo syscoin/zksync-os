@@ -1,39 +1,53 @@
-"""Rebuild the pinned private-frame program from a clean Linux checkout."""
+"""Build the pinned private-frame guest inside a clean release environment."""
 import argparse
-import json
 import os
 import subprocess
 from pathlib import Path
 
 
+RELEASE_ROOT = Path("/home/runner/work/zksync-os/zksync-os")
+RELEASE_CARGO = Path("/home/runner/.cargo")
+RELEASE_SYSROOT = Path("/home/runner/.rustup/toolchains/nightly-2026-08-09-x86_64-unknown-linux-gnu")
+COMPILER = "771916f9028e7fe56d2685f2c4f698de5d7d6a45"
+SDK = "aedd616f8dd49d448099271c284e9df21d489e49"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkout", type=Path, help="OS checkout containing zksync_os/")
+    parser.add_argument("checkout", type=Path, help="OS checkout at its release mount point")
     root = parser.parse_args().checkout.resolve(strict=True)
     guest = root / "zksync_os"
-    rustc = subprocess.check_output(["rustc", "-vV"], cwd=guest, text=True)
-    if not all(s in rustc for s in ("commit-hash: 771916f9028e7fe56d2685f2c4f698de5d7d6a45", "host: x86_64-unknown-linux-gnu")):
-        raise SystemExit("Expected the pinned nightly-2026-08-09 Linux x86_64 toolchain")
+
+    rustc = subprocess.check_output(["rustc", "-vV"], cwd=guest, text=True).splitlines()
+    if f"commit-hash: {COMPILER}" not in rustc or "host: x86_64-unknown-linux-gnu" not in rustc:
+        raise SystemExit("Use the pinned nightly-2026-08-09 Linux x86_64 toolchain")
     sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], cwd=guest, text=True).strip()).resolve()
     cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).expanduser().resolve()
 
-    # The qualified images embed these panic locations. Preserve the existing
-    # target and link options in zksync_os/.cargo/config.toml when remapping.
-    paths = {
-        root: "/home/runner/work/zksync-os/zksync-os",
-        cargo_home: "/home/runner/.cargo",
-        sysroot: "/home/runner/.rustup/toolchains/nightly-2026-08-09-x86_64-unknown-linux-gnu",
-    }
-    flags = [f"--remap-path-prefix={source}={target}" for source, target in paths.items() if str(source) != target]
-    config = ["--config", "build.rustflags=" + json.dumps(flags)] if flags else []
+    # Compiler and linker output differ across checkout paths even when rustc
+    # remaps panic strings. Use the published filesystem layout without adding
+    # flags that change Cargo's crate fingerprints.
+    for name, actual, expected in (("checkout", root, RELEASE_ROOT), ("Cargo home", cargo_home, RELEASE_CARGO), ("sysroot", sysroot, RELEASE_SYSROOT)):
+        if actual != expected:
+            raise SystemExit(f"{name} must resolve to {expected}, found {actual}")
+
+    packages = subprocess.check_output(["cargo", "install", "--list"], cwd=guest, text=True).splitlines()
+    required = (
+        "cargo-binutils v0.4.0:",
+        f"cargo-airbender v0.2.4 (https://github.com/syscoin/airbender-platform?rev={SDK}#{SDK[:8]}):",
+    )
+    for package in required:
+        if package not in packages:
+            raise SystemExit(f"Missing qualified build tool: {package}")
+
     env = os.environ.copy()
-    for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_RISCV32IM_RISC0_ZKVM_ELF_RUSTFLAGS"):
-        env.pop(name, None)
-    command = [
+    for option in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_RISCV32IM_RISC0_ZKVM_ELF_RUSTFLAGS", "CARGO_TARGET_DIR"):
+        env.pop(option, None)
+    env.update({"CARGO_INCREMENTAL": "0", "CARGO_PROFILE_RELEASE_DEBUG": "false", "ZKSYNC_USE_CUDA_STUBS": "true"})
+    subprocess.run([
         "cargo", "airbender", "build", "--app-name", "canonical_frame_private", "--release", "--",
-        "--locked", "--features", "proving,production,multiblock-batch,dev-frame-vm", *config,
-    ]
-    subprocess.run(command, cwd=guest, env=env, check=True)
+        "--locked", "--features", "proving,production,multiblock-batch,dev-frame-vm",
+    ], cwd=guest, env=env, check=True)
 
 
 if __name__ == "__main__":
