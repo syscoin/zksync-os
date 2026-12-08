@@ -10,6 +10,11 @@ use zk_ee::{
     memory::stack_trait::StackFactory,
 };
 
+#[cfg(feature = "dev-frame-vm")]
+type StoredValue<V> = (u8, V);
+#[cfg(not(feature = "dev-frame-vm"))]
+type StoredValue<V> = V;
+
 pub struct GenericTransientStorage<
     K: KeyLikeWithBounds,
     V: Clone,
@@ -17,8 +22,10 @@ pub struct GenericTransientStorage<
     const M: usize,
     A: Allocator + Clone = Global,
 > {
-    cache: HistoryMap<K, V, A, ()>,
+    cache: HistoryMap<K, StoredValue<V>, A, ()>,
     pub(crate) current_tx_number: u32,
+    #[cfg(feature = "dev-frame-vm")]
+    scope: u8,
     phantom: PhantomData<SF>,
 }
 
@@ -34,6 +41,8 @@ impl<
         Self {
             cache: HistoryMap::new(allocator.clone()),
             current_tx_number: 0,
+            #[cfg(feature = "dev-frame-vm")]
+            scope: 0,
             phantom: PhantomData,
         }
     }
@@ -43,7 +52,18 @@ impl<
         // Note: it will reset snapshots counter, old snapshots handlers can't be used anymore
         // Note: We will reset it redundantly for first tx
         self.cache.clear();
+        #[cfg(feature = "dev-frame-vm")]
+        {
+            self.scope = 0;
+        }
         self.current_tx_number += 1;
+    }
+
+    #[cfg(feature = "dev-frame-vm")]
+    pub fn select_frame_scope(&mut self, frame: Option<u8>) {
+        // Keep outstanding outer/atomic snapshots valid while making an earlier
+        // frame's transient cells invisible to subsequent top-level frames.
+        self.scope = frame.map_or(0, |index| index + 1);
     }
 
     #[track_caller]
@@ -53,13 +73,13 @@ impl<
 
     /// Read element and initialize it if needed
     fn materialize_element<'a>(
-        cache: &'a mut HistoryMap<K, V, A>,
+        cache: &'a mut HistoryMap<K, StoredValue<V>, A>,
         key: &'a K,
-    ) -> Result<HistoryMapItemRefMut<'a, K, V, A>, SystemError>
+    ) -> Result<HistoryMapItemRefMut<'a, K, StoredValue<V>, A>, SystemError>
     where
         V: Default,
     {
-        cache.get_or_insert(key, || Ok((V::default(), ())))
+        cache.get_or_insert(key, || Ok((StoredValue::<V>::default(), ())))
     }
 
     pub fn apply_read(&mut self, key: &K, dst: &mut V) -> Result<(), SystemError>
@@ -67,7 +87,18 @@ impl<
         V: Default,
     {
         let data = Self::materialize_element(&mut self.cache, key)?;
-        *dst = data.current().clone();
+        #[cfg(feature = "dev-frame-vm")]
+        {
+            *dst = if self.scope == data.current().0 {
+                data.current().1.clone()
+            } else {
+                V::default()
+            };
+        }
+        #[cfg(not(feature = "dev-frame-vm"))]
+        {
+            *dst = data.current().clone();
+        }
 
         Ok(())
     }
@@ -78,7 +109,14 @@ impl<
     {
         let mut data = Self::materialize_element(&mut self.cache, key)?;
         data.update(|x| {
-            *x = value.clone();
+            #[cfg(feature = "dev-frame-vm")]
+            {
+                *x = (self.scope, value.clone());
+            }
+            #[cfg(not(feature = "dev-frame-vm"))]
+            {
+                *x = value.clone();
+            }
             Ok(())
         })
         .map_err(SystemError::LeafRuntime)

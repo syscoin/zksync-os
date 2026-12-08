@@ -13,5 +13,6 @@ categories.workspace = true
 zk_ee = { path = "../zk_ee", default-features = false }
 
 [features]
+dev-frame-vm = []
 testing = ["zk_ee/testing"]
 delegation = ["zk_ee/delegation"]

@@ -256,6 +256,10 @@ impl<'a> FrameTransaction<'a> {
         out.write(self.after_frames);
     }
 
+    pub fn signing_preimage_len(&self) -> usize {
+        1 + list_size(self.signing_payload_len)
+    }
+
     pub fn signature_hash(&self) -> [u8; 32] {
         let mut hash = Keccak256::new();
         self.write_signing_preimage(&mut hash);
