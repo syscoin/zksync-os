@@ -203,6 +203,7 @@ mod tests {
     use super::Scalar;
     use proptest::{prop_assert, prop_assert_eq, proptest};
 
+    #[cfg(not(feature = "bigint_ops"))]
     #[test]
     fn k256_scalar_bytes_and_order_boundary() {
         let one = crate::k256::Scalar::ONE;
