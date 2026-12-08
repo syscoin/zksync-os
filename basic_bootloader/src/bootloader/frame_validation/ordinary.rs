@@ -38,19 +38,17 @@ where
         }
         // This read is outside the candidate transaction journal. Every attempt in this block
         // uses the same parent-selected parser, even if the first attempt is an upgrade.
+        let mut resources = S::Resources::FORMAL_INFINITE;
         let value = system.io.storage_read::<false>(
             ExecutionEnvironmentType::NoEE,
-            &mut S::Resources::FORMAL_INFINITE,
+            &mut resources,
             &BOOTLOADER_FORMAL_ADDRESS,
             &Bytes32::from_array(profile::MARKER_SLOT),
         )?;
         Ok(profile::from_marker(chain, value.as_u8_array()) == profile::FrameProfile::Canonical)
     }
 
-    pub(crate) fn process_canonical_block_transaction<
-        'a,
-        Config: BasicBootloaderExecutionConfig,
-    >(
+    pub(crate) fn process_canonical_block_transaction<'a, Config: BasicBootloaderExecutionConfig>(
         buffer: UsizeAlignedByteBox<S::Allocator>,
         system: &mut System<S>,
         hooks: &mut HooksStorage<S, S::Allocator>,
@@ -61,7 +59,10 @@ where
         validator: &mut impl TxValidator<S>,
         execution_used: u64,
         state_used: u64,
-    ) -> Result<ZkTxResult<'a>, TxError> {
+    ) -> Result<ZkTxResult<'a>, TxError>
+    where
+        S: 'a,
+    {
         if buffer.as_slice().first() != Some(&TYPE) {
             let tx = Transaction::try_from_buffer(buffer, system)?;
             if !tx.is_upgrade() && !tx.is_l1_l2() && !tx.is_service() {
