@@ -448,6 +448,8 @@ where
     };
 
     Ok(ZkTxResult {
+        #[cfg(feature = "dev-frame-vm")]
+        frame_receipt: None,
         result,
         tx_hash,
         tx_type: transaction.tx_type.value,

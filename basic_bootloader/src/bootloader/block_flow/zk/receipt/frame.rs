@@ -142,7 +142,7 @@ where
             outer,
         })
     }
-    pub fn encode_into(&self, out: &mut impl WriteBytes) {
+    pub fn encode_into<B: WriteBytes + ?Sized>(&self, out: &mut B) {
         out.write_byte(TYPE);
         apply_list_length_encoding(self.outer, out);
         apply_number_encoding(&self.cumulative_gas.to_be_bytes(), out);
@@ -263,4 +263,12 @@ impl ValidatedFrames<'_, '_> {
             payer_refund: available - tip,
         })
     }
+}
+
+/// Produced only after the selected canonical frame executor finishes all journals.
+/// The enclosing block adds cumulative gas and the final ordered event stream.
+#[derive(Debug)]
+pub struct ExecutedFrames {
+    pub payer: B160,
+    pub results: ArrayVec<FrameResult, MAX_FRAMES>,
 }

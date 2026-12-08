@@ -28,6 +28,14 @@ pub trait ResultKeeperExt<IOTypes: SystemIOTypesConfig>: IOResultKeeper<IOTypes>
 
     fn tx_processed(&mut self, _tx_result: Result<TxProcessingOutput<'_>, InvalidTransaction>) {}
 
+    /// Invoked immediately before tx_processed for an included canonical frame
+    /// transaction. A proving guest only needs the receipt hash in the block header.
+    fn canonical_frame_receipt(
+        &mut self,
+        _encode: impl FnOnce(&mut dyn zk_ee::utils::write_bytes::WriteBytes),
+    ) {
+    }
+
     fn block_sealed(&mut self, _block_header: Self::BlockHeader) {}
 
     fn record_sealed_block(&mut self, _header: Self::BlockHeader) {}
