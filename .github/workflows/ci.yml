@@ -40,7 +40,7 @@ jobs:
 
     canonical_frame_guest:
         name: Private frame guest replay
-        if: github.repository == 'syscoin/zksync-os' && (github.head_ref == 'syscoin/v33-eip8141-block-entry' || github.head_ref == 'syscoin/v33-eip8141-value-transfer')
+        if: github.repository == 'syscoin/zksync-os' && (github.head_ref == 'syscoin/v33-eip8141-block-entry' || github.head_ref == 'syscoin/v33-eip8141-value-transfer' || github.head_ref == 'syscoin/v33-shrincs-cached-sha256')
         needs: frame_conformance
         runs-on: ubuntu-latest
         timeout-minutes: 90
@@ -50,6 +50,20 @@ jobs:
             - name: Build the profile-specific multiblock guest
               working-directory: zksync_os
               run: cargo airbender build --app-name canonical_frame_private --release -- --locked --features proving,production,multiblock-batch,dev-frame-vm
+            - uses: actions/checkout@v4
+              if: github.head_ref == 'syscoin/v33-shrincs-cached-sha256'
+              with:
+                  ref: ${{ github.event.pull_request.base.sha }}
+                  path: .sha256-baseline
+            - name: Build the uncached base guest for paired cycle measurements
+              if: github.head_ref == 'syscoin/v33-shrincs-cached-sha256'
+              working-directory: .sha256-baseline
+              run: |
+                  git worktree add --detach "$RUNNER_TEMP/sha256-baseline" HEAD
+                  cd "$RUNNER_TEMP/sha256-baseline/zksync_os"
+                  cargo airbender build --app-name canonical_frame_private --release -- --locked --features proving,production,multiblock-batch,dev-frame-vm
+                  sha256sum dist/canonical_frame_private/app.bin
+                  echo "ZKOS_BASELINE_FRAME_GUEST=$PWD/dist/canonical_frame_private" >> "$GITHUB_ENV"
             - name: Record exact private guest identities
               working-directory: zksync_os/dist/canonical_frame_private
               run: sha256sum app.bin app.text app.elf manifest.toml | tee SHA256SUMS

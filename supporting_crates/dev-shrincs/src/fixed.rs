@@ -10,22 +10,35 @@ use crate::{
 };
 use sha2::{Digest, Sha256 as Hasher};
 
-fn tweak(pk_seed: &[u8], adrs: &Adrs, parts: &[&[u8]]) -> Hash {
-    let mut hash = Hasher::new();
-    hash.update(pk_seed);
-    hash.update([0; 48]);
-    hash.update(adrs.as_bytes());
-    for part in parts {
-        hash.update(part);
+// Each SHA-256 invocation starts with the same full, unfinalized 64-byte block.
+// Cloning the digest retains both its chaining value and its consumed byte length.
+struct SeedPrefix(Hasher);
+
+impl SeedPrefix {
+    fn new(pk_seed: &[u8; N]) -> Self {
+        let mut block = [0; 64];
+        block[..N].copy_from_slice(pk_seed);
+        Self(Hasher::new_with_prefix(block))
     }
-    hash.finalize()[..N].try_into().unwrap()
+
+    fn hash(&self, adrs: &[u8], parts: &[&[u8]]) -> Hash {
+        let mut hash = self.0.clone();
+        hash.update(adrs);
+        for part in parts {
+            hash.update(part);
+        }
+        hash.finalize()[..N].try_into().unwrap()
+    }
+
+    fn parent(&self, adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
+        self.hash(adrs.as_bytes(), &[left, right])
+    }
+
+    fn one(&self, adrs: &Adrs, node: &[u8]) -> Hash {
+        self.hash(adrs.as_bytes(), &[node])
+    }
 }
-fn parent(pk_seed: &[u8], adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
-    tweak(pk_seed, adrs, &[left, right])
-}
-fn tweak_one(pk_seed: &[u8], adrs: &Adrs, node: &[u8]) -> Hash {
-    tweak(pk_seed, adrs, &[node])
-}
+
 fn digits<const COUNT: usize>(x: &[u8], width: usize) -> [u32; COUNT] {
     let (mut j, mut acc, mut bits) = (0usize, 0u64, 0usize);
     core::array::from_fn(|_| {
@@ -41,7 +54,7 @@ fn digits<const COUNT: usize>(x: &[u8], width: usize) -> [u32; COUNT] {
 fn wots_root(
     values: &[u8],
     idx: &[u32],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix,
     adrs: &mut Adrs,
     chain_type: u8,
     pk_type: u8,
@@ -53,17 +66,17 @@ fn wots_root(
         adrs.set_type(chain_type);
         for step in index..15 {
             adrs.set_payload2(step);
-            node = tweak_one(pk_seed, adrs, &node);
+            node = prefix.one(adrs, &node);
         }
         chains[i * N..(i + 1) * N].copy_from_slice(&node);
     }
     adrs.set_type(pk_type).zero_payload12();
-    tweak_one(pk_seed, adrs, &chains[..idx.len() * N])
+    prefix.one(adrs, &chains[..idx.len() * N])
 }
 fn wots_tw_pubkey_from_sig(
     wots_sig: &[u8],
     message: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix,
     adrs: &mut Adrs,
 ) -> Hash {
     let mut idx = [0u32; WOTS_TW_CHAIN_COUNT];
@@ -73,23 +86,16 @@ fn wots_tw_pubkey_from_sig(
         *n = sum & 15;
         sum >>= 4;
     }
-    wots_root(
-        wots_sig,
-        &idx,
-        pk_seed,
-        adrs,
-        SL_WOTS_TW_HASH,
-        SL_WOTS_TW_PK,
-    )
+    wots_root(wots_sig, &idx, prefix, adrs, SL_WOTS_TW_HASH, SL_WOTS_TW_PK)
 }
 fn wots_c_pubkey_from_sig(
     sig: &[u8],
     digest: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix,
     adrs: &mut Adrs,
 ) -> Option<Hash> {
     adrs.set_type(SF_WOTS_C_GRIND);
-    let hashed = Sha256::h_grind(pk_seed, adrs, digest, u16::from_be_bytes([sig[0], sig[1]]));
+    let hashed = prefix.hash(&adrs.as_bytes()[..10], &[digest, &[0u8; 8], &sig[..2]]);
     let idx = digits::<WOTS_C_CHAIN_COUNT>(&hashed, 4);
     if idx.iter().sum::<u32>() != WOTS_C_CONSTANT_SUM as u32 {
         return None;
@@ -98,7 +104,7 @@ fn wots_c_pubkey_from_sig(
     Some(wots_root(
         &sig[2..],
         &idx,
-        pk_seed,
+        prefix,
         adrs,
         SF_WOTS_C_HASH,
         SF_WOTS_C_PK,
@@ -117,7 +123,7 @@ fn fxmss_pubkey_from_sig(
     leaf_height: u8,
     sig: &[u8],
     digest: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix,
 ) -> Option<Hash> {
     let leaf_depth = (FXMSS_HEIGHT - leaf_height) as u32;
     let head = 2 + WOTS_C_CHAINS_SIZE;
@@ -127,16 +133,16 @@ fn fxmss_pubkey_from_sig(
     let (wots_sig, auth) = sig.split_at(head);
     let mut adrs = Adrs::new();
     adrs.set_node_height(leaf_height).set_node_index(leaf_index);
-    let mut node = wots_c_pubkey_from_sig(wots_sig, digest, pk_seed, &mut adrs)?;
+    let mut node = wots_c_pubkey_from_sig(wots_sig, digest, prefix, &mut adrs)?;
     adrs.set_type(SF_FXMSS_TREE).zero_payload();
     for k in 0..leaf_depth {
         adrs.set_node_height(adrs.node_height() + 1);
         adrs.set_node_index(shr(leaf_index, k + 1));
         let sib = &auth[(k as usize) * N..((k as usize) + 1) * N];
         node = if shr(leaf_index, k) & 1 == 1 {
-            parent(pk_seed, &adrs, sib, &node)
+            prefix.parent(&adrs, sib, &node)
         } else {
-            parent(pk_seed, &adrs, &node, sib)
+            prefix.parent(&adrs, &node, sib)
         };
     }
     Some(node)
@@ -145,22 +151,22 @@ fn xmss_pubkey_from_sig(
     keypair: u32,
     sig: &[u8],
     message: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix,
     adrs: &mut Adrs,
     p: &SlhParams,
 ) -> Hash {
     let (wots_sig, auth) = sig.split_at(WOTS_TW_CHAINS_SIZE);
     adrs.set_payload0(keypair);
-    let mut node = wots_tw_pubkey_from_sig(wots_sig, message, pk_seed, adrs);
+    let mut node = wots_tw_pubkey_from_sig(wots_sig, message, prefix, adrs);
     adrs.set_type(SL_XMSS_TREE).zero_payload0();
     for k in 0..p.h_prime {
         adrs.set_payload1((k + 1) as u32)
             .set_payload2(keypair >> (k + 1));
         let sib = &auth[k * N..(k + 1) * N];
         node = if (keypair >> k) & 1 == 1 {
-            parent(pk_seed, adrs, sib, &node)
+            prefix.parent(adrs, sib, &node)
         } else {
-            parent(pk_seed, adrs, &node, sib)
+            prefix.parent(adrs, &node, sib)
         };
     }
     node
@@ -168,7 +174,7 @@ fn xmss_pubkey_from_sig(
 fn hypertree_verify(
     message: &[u8],
     sig: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix,
     mut tree: u64,
     mut leaf: u32,
     sl_root: &[u8],
@@ -179,7 +185,7 @@ fn hypertree_verify(
     for j in 0..p.d {
         adrs.set_layer(j as u8).set_tree_address(tree);
         let layer = &sig[j * p.xmss_signature_size()..(j + 1) * p.xmss_signature_size()];
-        msg = xmss_pubkey_from_sig(leaf, layer, &msg, pk_seed, &mut adrs, p);
+        msg = xmss_pubkey_from_sig(leaf, layer, &msg, prefix, &mut adrs, p);
         if j < p.d - 1 {
             leaf = (tree % (1 << p.h_prime)) as u32;
             tree >>= p.h_prime;
@@ -190,7 +196,7 @@ fn hypertree_verify(
 fn fors_pubkey_from_sig(
     sig: &[u8],
     digest: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix,
     adrs: &mut Adrs,
     p: &SlhParams,
 ) -> Hash {
@@ -204,24 +210,24 @@ fn fors_pubkey_from_sig(
         adrs.set_type(SL_FORS_TREE)
             .set_payload1(0)
             .set_payload2(tree_index);
-        let mut node = tweak_one(pk_seed, adrs, pre);
+        let mut node = prefix.one(adrs, pre);
         for j in 0..p.a {
             adrs.set_payload1((j + 1) as u32)
                 .set_payload2(tree_index >> (j + 1));
             let sib = &sig[offset..offset + N];
             offset += N;
             node = if (index >> j) & 1 == 1 {
-                parent(pk_seed, adrs, sib, &node)
+                prefix.parent(adrs, sib, &node)
             } else {
-                parent(pk_seed, adrs, &node, sib)
+                prefix.parent(adrs, &node, sib)
             };
         }
         roots[i * N..(i + 1) * N].copy_from_slice(&node);
     }
     adrs.set_type(SL_FORS_ROOTS).zero_payload12();
-    tweak_one(pk_seed, adrs, &roots)
+    prefix.one(adrs, &roots)
 }
-fn fallback(message: &[u8], sig: &[u8], pk_seed: &[u8], sl_root: &[u8], sf_root: &[u8]) -> bool {
+fn fallback(message: &[u8], sig: &[u8], pk_seed: &[u8; N], sl_root: &[u8], sf_root: &[u8]) -> bool {
     if sig.len() != SPHX_SIGNATURE_SIZE {
         return false;
     }
@@ -236,15 +242,17 @@ fn fallback(message: &[u8], sig: &[u8], pk_seed: &[u8], sl_root: &[u8], sf_root:
     let mut adrs = Adrs::new();
     adrs.set_tree_address(tree).set_payload0(leaf);
     let (fors_sig, ht) = sig[N..].split_at(FORS_SIGNATURE_SIZE);
-    let root = fors_pubkey_from_sig(fors_sig, fors, pk_seed, &mut adrs, p);
-    hypertree_verify(&root, ht, pk_seed, tree, leaf, sl_root, p)
+    let prefix = SeedPrefix::new(pk_seed);
+    let root = fors_pubkey_from_sig(fors_sig, fors, &prefix, &mut adrs, p);
+    hypertree_verify(&root, ht, &prefix, tree, leaf, sl_root, p)
 }
 
 pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
     if sig.is_empty() {
         return false;
     }
-    let (pk_seed, sl_root, sf_root) = (&pk[0..16], &pk[16..32], &pk[32..48]);
+    let (pk_seed, roots) = pk.split_first_chunk::<N>().unwrap();
+    let (sl_root, sf_root) = roots.split_at(N);
     let indicator = sig[0];
 
     if indicator == FXMSS_HEIGHT {
@@ -278,7 +286,7 @@ pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
         leaf_height,
         &sig[1 + N + index_len..],
         &digest,
-        pk_seed,
+        &SeedPrefix::new(pk_seed),
     ) {
         Some(root) => root == sf_root,
         None => false,
