@@ -50,8 +50,7 @@ fn eels_native_proxy_reverted_application_receipt() {
     // ethereum/execution-specs 4e1f4b2e, ordinary typed receipt for
     // b34c56a9bea201008e4851d7f230503048fbf079f081e2e7d99080cd3358ec7b.
     let expected=hex::decode("06f83b831a26ab9482b6b71ec3c93c4b2d2ae4ff6e99c5fbf920b724e1c801c58307a12080c0c701c4822afb80c0c701c48253b880c0c780c4820bbe80c0").unwrap();
-    let payer =
-        B160::from_be_slice(&hex::decode("82b6b71ec3c93c4b2d2ae4ff6e99c5fbf920b724").unwrap());
+    let payer = B160::from_be_bytes(hex!("82b6b71ec3c93c4b2d2ae4ff6e99c5fbf920b724"));
     let frames = [
         result(Status::Success, 500_000, 0, 0),
         result(Status::Success, 11003, 0, 0),
