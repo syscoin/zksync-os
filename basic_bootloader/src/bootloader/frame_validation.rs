@@ -86,7 +86,7 @@ where
         };
         let alloc = system.get_allocator();
         let sender = B160::from_be_bytes(*h.sender);
-        let mut frames = Vec::new_in(alloc.clone());
+        let mut frames = Vec::with_capacity_in(tx.frames().len(), alloc.clone());
         frames.extend(tx.frames().map(|frame| FrameInput {
             target: B160::from_be_bytes(*frame.target.unwrap_or(h.sender)),
             flags: frame.flags,
@@ -98,6 +98,10 @@ where
             data: (frame.mode != FrameMode::Proof).then(|| frame.data.to_vec_in(alloc.clone())),
             status: None,
         }));
+        let proof_count = frames
+            .iter()
+            .take_while(|f| f.mode == FrameMode::Proof as u8)
+            .count();
         let ctx = FrameContext {
             frames,
             sender,
@@ -109,7 +113,7 @@ where
             blob_count: 0,
             sig_hash: Self::metered_signature_hash(tx, resources)?,
             current: 0,
-            verified_claims: Vec::new_in(alloc.clone()),
+            verified_claims: Vec::with_capacity_in(proof_count, alloc.clone()),
             authority: FrameAuthority::default(),
             storage: zk_ee::system::frame_context::FrameStorage::new(alloc.clone()),
         };

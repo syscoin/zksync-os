@@ -1,9 +1,11 @@
 //! Frame-local state gas for storage. The storage cache supplies authenticated
 //! zero/nonzero transitions relative to the start of this transaction.
 use super::FrameAuthority;
+use crate::common_structs::skip_list_quasi_vec::ListVec;
+use crate::memory::stack_trait::Stack;
 use crate::system::SlotChange;
 use crate::utils::Bytes32;
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::collections::BTreeMap;
 use core::alloc::Allocator;
 use ruint::aliases::B160;
 
@@ -18,7 +20,8 @@ struct Undo {
 
 pub struct FrameStorage<A: Allocator + Clone> {
     owners: BTreeMap<Slot, u8, A>,
-    undo: Vec<Undo, A>,
+    // Guest allocations cannot grow. Nested calls can journal more slots than there are frames.
+    undo: ListVec<Undo, 16, A>,
     // A later release lowers the paying frame's receipt, never another frame's budget.
     prior_credits: [u64; 64],
 }
@@ -27,7 +30,7 @@ impl<A: Allocator + Clone> FrameStorage<A> {
     pub fn new(alloc: A) -> Self {
         Self {
             owners: BTreeMap::new_in(alloc.clone()),
-            undo: Vec::new_in(alloc),
+            undo: ListVec::new_in(alloc),
             prior_credits: [0; 64],
         }
     }
@@ -109,6 +112,29 @@ impl<A: Allocator + Clone> FrameStorage<A> {
 mod tests {
     use super::*;
     use alloc::alloc::Global;
+
+    #[test]
+    fn state_pool_ownership_rolls_back_across_guest_journal_chunks() {
+        let mut ledger = FrameStorage::new(Global);
+        let mut authority = FrameAuthority {
+            state_gas_left: 40 * SLOT_STATE_GAS,
+            ..Default::default()
+        };
+        for i in 0..40 {
+            let slot = (B160::from_limbs([i, 0, 0]), Bytes32::ZERO);
+            assert!(ledger.apply(0, &mut authority, slot, SlotChange::Allocate));
+        }
+        ledger.rollback(15);
+        assert_eq!(ledger.snapshot(), 15);
+        for i in 0..40 {
+            let slot = (B160::from_limbs([i, 0, 0]), Bytes32::ZERO);
+            assert_eq!(
+                ledger.apply(1, &mut authority, slot, SlotChange::Release),
+                i < 15
+            );
+        }
+        assert_eq!(ledger.net_state(0, 15 * SLOT_STATE_GAS), Some(0));
+    }
 
     #[test]
     fn state_pool_ownership_survives_nested_and_atomic_rollback() {

@@ -147,6 +147,7 @@ pub struct FrameTransaction<'a> {
     header: FrameHeader<'a>,
     blob_hashes: BlobHashesList<'a>,
     frames: Rlp<'a>,
+    frame_count: usize,
     nonce_data: &'a [u8],
     before_frames: &'a [u8],
     after_frames: &'a [u8],
@@ -220,6 +221,7 @@ impl<'a> FrameTransaction<'a> {
             blob_hashes,
             nonce_data,
             frames,
+            frame_count: count,
             before_frames,
             after_frames,
             signing_frames_len,
@@ -237,15 +239,9 @@ impl<'a> FrameTransaction<'a> {
             .map(|item| item.expect("validated blob hash"))
     }
 
-    pub fn frames(&self) -> impl Iterator<Item = Frame<'a>> {
+    pub fn frames(&self) -> impl ExactSizeIterator<Item = Frame<'a>> {
         let mut cursor = self.frames;
-        core::iter::from_fn(move || {
-            if cursor.is_empty() {
-                None
-            } else {
-                Some(Frame::read(&mut cursor).expect("validated frame"))
-            }
-        })
+        (0..self.frame_count).map(move |_| Frame::read(&mut cursor).expect("validated frame"))
     }
 
     /// Writes the signed preimage, including each proof's claim and canonical witness length.

@@ -30,7 +30,7 @@ jobs:
                   rustflags: ""
             - name: Test the transaction wire and account validation
               run: |
-                  cargo test --locked -p zk_ee --features dev-frame-vm --lib state_pool_ownership_survives_nested_and_atomic_rollback
+                  cargo test --locked -p zk_ee --features dev-frame-vm --lib state_pool_ownership
                   cargo test --locked -p basic_bootloader --test frame_wire --test frame_receipt
                   cargo test --locked -p forward_system --lib frame_receipt_indices_count_original_transaction_attempts
                   cargo test --locked -p zksync_os_api --features dev-frame-vm --test frame_contract_vm
@@ -52,13 +52,14 @@ jobs:
               run: cargo airbender build --app-name canonical_frame_private --release -- --locked --features proving,production,multiblock-batch,dev-frame-vm
             - name: Record exact private guest identities
               working-directory: zksync_os/dist/canonical_frame_private
-              run: sha256sum app.bin app.text app.elf manifest.toml > SHA256SUMS
+              run: sha256sum app.bin app.text app.elf manifest.toml | tee SHA256SUMS
             - name: Replay signed private transactions with the checked guest
               env:
                   ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_private
               run: cargo test --release --locked -p zksync_os_api --features dev-frame-vm --test canonical_frame_blocks -- --nocapture --test-threads=1
 
             - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() && hashFiles('zksync_os/dist/canonical_frame_private/SHA256SUMS') != '' }}
               with:
                   name: canonical-frame-private-guest
                   path: zksync_os/dist/canonical_frame_private/
