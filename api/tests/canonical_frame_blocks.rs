@@ -117,8 +117,6 @@ fn run() {
         if let Some(replay) = prior.take() {
             transactions.push(EncodedTx::Rlp(replay, from));
         }
-        let accepted = transactions.len();
-        transactions.push(EncodedTx::Rlp(raw.clone(), from));
         let config = ChainConfig::new(31_337, false, 1 << 24).unwrap();
         let context = BlockContext {
             block_hashes: BlockHashes(history),
@@ -131,6 +129,45 @@ fn run() {
             coinbase: B160::from_be_bytes([0xab; 20]),
             ..BlockContext::new_for_test()
         };
+        if i == 0 {
+            use alloy::{
+                consensus::TxEip1559, primitives::TxKind, signers::local::PrivateKeySigner,
+            };
+            use zksync_os_interface::types::{ExecutionOutput, ExecutionResult};
+            let guardian = Address::from(fixed::<20>("aaaa000000000000000000000000000000000088"));
+            let call = zksync_os_api::helpers::sign_and_encode_alloy_tx(
+                TxEip1559 {
+                    chain_id: 31_337,
+                    gas_limit: 200_000,
+                    to: TxKind::Call(guardian),
+                    input: hex::decode("5dab2420").unwrap().into(),
+                    ..Default::default()
+                },
+                &PrivateKeySigner::from_slice(&[1; 32]).unwrap(),
+            );
+            let out = forward_system::run::simulate_tx(
+                config,
+                call.clone(),
+                context,
+                tree.clone(),
+                pre.clone(),
+                &mut NopTracer::default(),
+                &mut NopTxValidator,
+            )
+            .unwrap()
+            .unwrap();
+            let ExecutionResult::Success(ExecutionOutput::Call(bytes)) = out.execution_result
+            else {
+                panic!("guardian account() simulation failed");
+            };
+            assert_eq!(
+                bytes.as_slice(),
+                &U256::from_be_slice(from.as_slice()).to_be_bytes::<32>()
+            );
+            transactions.push(call);
+        }
+        let accepted = transactions.len();
+        transactions.push(EncodedTx::Rlp(raw.clone(), from));
         let (out, receipts) = run_block_with_frame_receipts(
             config,
             context,
@@ -146,6 +183,12 @@ fn run() {
             &mut NopTxValidator,
         )
         .unwrap();
+        if i == 0 {
+            assert!(matches!(
+                out.tx_results[accepted - 1],
+                Err(zksync_os_interface::error::InvalidTransaction::InvalidEncoding)
+            ));
+        }
         assert!(
             out.tx_results[..accepted].iter().all(Result::is_err),
             "{:?}",

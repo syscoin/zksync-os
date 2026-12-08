@@ -65,7 +65,9 @@ where
     {
         if buffer.as_slice().first() != Some(&TYPE) {
             let tx = Transaction::try_from_buffer(buffer, system)?;
-            if !tx.is_upgrade() && !tx.is_l1_l2() && !tx.is_service() {
+            // eth_call wraps a read in an ordinary Ethereum transaction. Only its dedicated
+            // simulation configuration can run that wrapper on a canonical-frame chain.
+            if !Config::SIMULATION && !tx.is_upgrade() && !tx.is_l1_l2() && !tx.is_service() {
                 return Err(InvalidTransaction::InvalidEncoding.into());
             }
             return Self::process_parsed_transaction::<Config>(
