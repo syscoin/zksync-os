@@ -1,6 +1,7 @@
 // modified version of https://github.com/RustCrypto/elliptic-curves/blob/master/k256/src/arithmetic/scalar/wide32.rs
 
-use crate::k256::elliptic_curve::bigint::{Encoding, Limb, U256};
+// SYSCOIN: Host replay and the historical guest resolve different bigint APIs.
+use crate::k256::elliptic_curve::bigint::{Encoding, Limb, NonZero, U256};
 
 const _: () = const {
     assert!(core::mem::size_of::<crate::k256::Scalar>() == core::mem::size_of::<ScalarInner>());
@@ -66,7 +67,7 @@ impl ScalarInner {
     }
 
     pub(crate) fn from_k256_scalar(s: crate::k256::Scalar) -> Self {
-        unsafe { Self(core::mem::transmute(s)) }
+        Self(s.into())
     }
 
     #[cfg(test)]
@@ -79,7 +80,9 @@ impl ScalarInner {
     }
 
     pub(super) fn to_be_bytes(self) -> [u8; 32] {
-        self.0.to_be_bytes()
+        let mut bytes = [0; 32];
+        bytes.copy_from_slice(&self.0.to_be_bytes());
+        bytes
     }
 
     pub(super) fn bits(&self, offset: usize, count: usize) -> u32 {
@@ -113,10 +116,7 @@ impl ScalarInner {
     }
 
     pub(super) fn eq_mod(&self, other: &Self, modulus: &Self) -> bool {
-        let (order, _) =
-            crate::k256::elliptic_curve::bigint::NonZero::<crate::k256::U256>::const_new(
-                Self::ORDER.0,
-            );
+        let order = NonZero::new(Self::ORDER.0).unwrap();
         let a = self.0.rem(&order);
         let b = other.0.rem(&order);
 
@@ -148,11 +148,13 @@ impl ScalarInner {
     }
 
     pub(super) fn add_in_place(&mut self, rhs: &Self) {
-        self.0 = self.0.add_mod(&rhs.0, &Self::ORDER.0);
+        self.0 = self
+            .0
+            .add_mod(&rhs.0, &NonZero::new(Self::ORDER.0).unwrap());
     }
 
     pub(super) fn negate_in_place(&mut self) {
-        self.0 = self.0.neg_mod(&Self::ORDER.0);
+        self.0 = self.0.neg_mod(&NonZero::new(Self::ORDER.0).unwrap());
     }
 
     pub(super) fn is_zero(&self) -> bool {
@@ -520,8 +522,7 @@ impl proptest::arbitrary::Arbitrary for ScalarInner {
         use proptest::prelude::{any, Strategy};
 
         any::<[u32; 8]>().prop_map(|words| {
-            let (order, _) =
-                crate::k256::elliptic_curve::bigint::NonZero::<U256>::const_new(Self::ORDER.0);
+            let order = NonZero::new(Self::ORDER.0).unwrap();
             let u256 = U256::from_words(words).rem(&order);
             Self(u256)
         })
