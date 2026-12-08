@@ -22,6 +22,14 @@ use crate::utils::Bytes32;
 use arrayvec::ArrayVec;
 use ruint::aliases::U256;
 
+/// Effect on persistent size of a write to a slot that was zero at transaction start.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum SlotChange {
+    None,
+    Allocate,
+    Release,
+}
+
 ///
 /// User facing IO trait.
 /// Completely hides both IO internals (how storage is modeled),
@@ -49,7 +57,25 @@ pub trait IOSubsystem: Sized {
         address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         value_to_write: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
-    ) -> Result<(), SystemError>;
+    ) -> Result<(), SystemError> {
+        self.storage_write_with_profile::<TRANSIENT, false>(
+            ee_type,
+            resources,
+            address,
+            key,
+            value_to_write,
+        )?;
+        Ok(())
+    }
+
+    fn storage_write_with_profile<const TRANSIENT: bool, const FRAME: bool>(
+        &mut self,
+        ee_type: ExecutionEnvironmentType,
+        resources: &mut Self::Resources,
+        address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
+        key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+        value_to_write: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+    ) -> Result<SlotChange, SystemError>;
 
     /// Read the token balance for a given address.
     fn get_nominal_token_balance(

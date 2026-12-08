@@ -301,6 +301,7 @@ fn run() {
     // Even an empty copy cannot read a PROOF frame. Current/future status is not observable.
     assert!(prefix(15, vec![proof(0x42)], vec![(15, 3)], 0).is_none());
     assert!(prefix(16, vec![proof(0x42)], vec![(16, 3)], 0).is_none());
+    check_frame_storage(&mut system);
 }
 
 fn frame(mode: u8, flags: u8, target: &[u8; 20], gas: u64, data: &[u8]) -> Vec<u8> {
@@ -325,4 +326,48 @@ fn claim_account(verifier: &[u8; 20], high_bits: bool) -> Vec<u8> {
     code[valid - 5] = valid as u8;
     code.extend([0x5b, 0x60, 3, 0x5f, 0x5f, 0xaa]);
     code
+}
+
+fn check_frame_storage(system: &mut System<ForwardRunningSystem>) {
+    use zk_ee::{
+        execution_environment_type::ExecutionEnvironmentType::EVM,
+        system::{IOSubsystem, IOSubsystemExt, SlotChange},
+        utils::Bytes32,
+    };
+
+    let address = B160::from_limbs([0xfeed, 0, 0]);
+    let slot = Bytes32::ZERO;
+    let value = Bytes32::from_array([1; 32]);
+    system.io.begin_next_tx();
+    // Original zero is looked up in the real cache once; metering never warms it with a second read.
+    let write = |system: &mut System<ForwardRunningSystem>, new_value| {
+        let mut resources = <BaseResources<DecreasingNative> as Resource>::FORMAL_INFINITE;
+        let before = resources.ergs().0;
+        let change = system
+            .io
+            .storage_write_with_profile::<false, true>(
+                EVM,
+                &mut resources,
+                &address,
+                &slot,
+                &new_value,
+            )
+            .unwrap();
+        ((before - resources.ergs().0) / 256, change)
+    };
+    assert_eq!(write(system, value), (12_100, SlotChange::Allocate));
+    assert_eq!(write(system, value), (100, SlotChange::None));
+    let after_set = system.start_global_frame().unwrap();
+    assert_eq!(write(system, Bytes32::ZERO), (100, SlotChange::Release));
+    assert_eq!(system.io.get_refund_counter().ergs().0, 10_000 * 256);
+    system.finish_global_frame(Some(&after_set)).unwrap();
+    assert_eq!(system.io.get_refund_counter().ergs().0, 0);
+    assert_eq!(write(system, value), (100, SlotChange::None));
+    system.finish_valid_tx().unwrap();
+    system.io.begin_next_tx();
+    assert_eq!(write(system, Bytes32::ZERO), (12_100, SlotChange::None));
+    assert_eq!(system.io.get_refund_counter().ergs().0, 11_616 * 256);
+    assert_eq!(write(system, value), (100, SlotChange::None));
+    assert_eq!(system.io.get_refund_counter().ergs().0, 10_000 * 256);
+    system.finish_valid_tx().unwrap();
 }

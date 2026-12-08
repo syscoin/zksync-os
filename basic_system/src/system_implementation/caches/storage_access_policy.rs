@@ -29,7 +29,7 @@ pub trait StorageAccessPolicy<R: Resources, V>: 'static + Sized {
     /// `is_warm_access`: EIP-2929 access warmness (any prior access in this tx).
     /// `is_cold_write_charged`: whether cold write extra (native merkle paths)
     ///   was already charged for this slot in this tx.
-    fn charge_storage_write_extra(
+    fn charge_storage_write_extra<const FRAME: bool>(
         &self,
         ee_type: ExecutionEnvironmentType,
         initial_value: &V,
@@ -42,7 +42,7 @@ pub trait StorageAccessPolicy<R: Resources, V>: 'static + Sized {
     ) -> Result<(), SystemError>;
 
     /// Refund some resources if needed
-    fn refund_for_storage_write(
+    fn refund_for_storage_write<const FRAME: bool>(
         &self,
         ee_type: ExecutionEnvironmentType,
         value_at_tx_start: &V,

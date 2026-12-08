@@ -44,7 +44,7 @@ pub trait StorageModel: Sized + SnapshottableIo {
     ) -> Result<(), SystemError>;
 
     /// Writes a value to contract storage. Returns the old value.
-    fn storage_write(
+    fn storage_write<const FRAME: bool>(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
@@ -52,7 +52,13 @@ pub trait StorageModel: Sized + SnapshottableIo {
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
         oracle: &mut impl IOOracle,
-    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageKey, SystemError>;
+    ) -> Result<
+        (
+            <Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+            zk_ee::system::SlotChange,
+        ),
+        SystemError,
+    >;
 
     /// Reads requested account properties for the given address.
     fn read_account_properties<

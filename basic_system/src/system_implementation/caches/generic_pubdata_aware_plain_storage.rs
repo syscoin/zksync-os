@@ -266,14 +266,14 @@ impl<
         Ok(addr_data.current().value().clone())
     }
 
-    pub fn apply_write_impl(
+    pub fn apply_write_impl<const FRAME: bool>(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         key: &K,
         new_value: &V,
         oracle: &mut impl IOOracle,
         resources: &mut R,
-    ) -> Result<V, SystemError>
+    ) -> Result<(V, zk_ee::system::SlotChange), SystemError>
     where
         StorageAddress<EthereumIOTypesConfig>: From<K>,
     {
@@ -305,7 +305,7 @@ impl<
         let is_cold_write_charged =
             addr_data.current().metadata().write_extra_charged_in_tx == Some(self.current_tx_id);
 
-        self.resources_policy.charge_storage_write_extra(
+        self.resources_policy.charge_storage_write_extra::<FRAME>(
             ee_type,
             val_at_tx_start,
             val_current,
@@ -319,7 +319,7 @@ impl<
         // Compute refund before mutating the cache, so val_at_tx_start and
         // val_current can stay borrowed from addr_data.
         let mut refund_counter_value = self.evm_refunds_counter.value().clone();
-        self.resources_policy.refund_for_storage_write(
+        self.resources_policy.refund_for_storage_write::<FRAME>(
             ee_type,
             val_at_tx_start,
             val_current,
@@ -329,6 +329,17 @@ impl<
         )?;
 
         // Detach owned old_value from addr_data's borrow before the update.
+        let change = if FRAME && val_at_tx_start == &V::default() && val_current != new_value {
+            if val_current == val_at_tx_start {
+                zk_ee::system::SlotChange::Allocate
+            } else if new_value == val_at_tx_start {
+                zk_ee::system::SlotChange::Release
+            } else {
+                zk_ee::system::SlotChange::None
+            }
+        } else {
+            zk_ee::system::SlotChange::None
+        };
         let old_value = val_current.clone();
         let current_tx_id = self.current_tx_id;
 
@@ -343,7 +354,7 @@ impl<
         })?;
         self.evm_refunds_counter.update(refund_counter_value);
 
-        Ok(old_value)
+        Ok((old_value, change))
     }
 
     /// Clear state at specified address

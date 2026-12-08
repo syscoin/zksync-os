@@ -30,6 +30,7 @@ jobs:
                   rustflags: ""
             - name: Test the transaction wire and account validation
               run: |
+                  cargo test --locked -p zk_ee --features dev-frame-vm --lib state_pool_ownership_survives_nested_and_atomic_rollback
                   cargo test --locked -p basic_bootloader --test frame_wire --test frame_receipt
                   cargo test --locked -p forward_system --lib frame_receipt_indices_count_original_transaction_attempts
                   cargo test --locked -p zksync_os_api --features dev-frame-vm --test frame_contract_vm

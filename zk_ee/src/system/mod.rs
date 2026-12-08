@@ -95,7 +95,7 @@ pub struct System<S: SystemTypes> {
 
 pub struct SystemFrameSnapshot<S: SystemTypes> {
     #[cfg(feature = "dev-frame-vm")]
-    frame_authority: Option<frame_context::FrameAuthority>,
+    frame_authority: Option<(frame_context::FrameAuthority, usize)>,
     io: <S::IO as IOSubsystem>::StateSnapshot,
 }
 
@@ -275,7 +275,10 @@ where
         Ok(SystemFrameSnapshot {
             io,
             #[cfg(feature = "dev-frame-vm")]
-            frame_authority: self.frame_transaction.as_ref().map(|ctx| ctx.authority),
+            frame_authority: self
+                .frame_transaction
+                .as_ref()
+                .map(|ctx| (ctx.authority, ctx.storage.snapshot())),
         })
     }
 
@@ -295,11 +298,12 @@ where
         // revert IO if needed, and copy memory
         self.io.finish_io_frame(rollback_handle.map(|x| &x.io))?;
         #[cfg(feature = "dev-frame-vm")]
-        if let (Some(ctx), Some(authority)) = (
+        if let (Some(ctx), Some((authority, storage))) = (
             self.frame_transaction.as_mut(),
             rollback_handle.and_then(|h| h.frame_authority),
         ) {
             ctx.authority = authority;
+            ctx.storage.rollback(storage);
         }
 
         Ok(())

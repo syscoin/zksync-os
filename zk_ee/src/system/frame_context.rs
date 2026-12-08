@@ -1,8 +1,10 @@
 //! Transaction-local data visible to EIP-8141 instructions.
 
+mod storage;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 use ruint::aliases::{B160, U256};
+pub use storage::FrameStorage;
 
 pub struct FrameInput<A: Allocator> {
     pub target: B160,
@@ -31,7 +33,7 @@ pub struct FrameAuthority {
     pub state_gas_left: u64,
 }
 
-pub struct FrameContext<A: Allocator> {
+pub struct FrameContext<A: Allocator + Clone> {
     pub sender: B160,
     pub nonce: u64,
     pub max_fee: U256,
@@ -45,9 +47,10 @@ pub struct FrameContext<A: Allocator> {
     // A tuple enters the context only after the corresponding verifier succeeded.
     pub verified_claims: Vec<(U256, U256, U256), A>,
     pub authority: FrameAuthority,
+    pub storage: FrameStorage<A>,
 }
 
-impl<A: Allocator> FrameContext<A> {
+impl<A: Allocator + Clone> FrameContext<A> {
     pub fn current(&self) -> &FrameInput<A> {
         &self.frames[self.current]
     }
@@ -80,7 +83,9 @@ impl<A: Allocator> FrameContext<A> {
             8 => frame.value,
             9 => U256::from(frame.state_limit),
             10 if index < self.current => U256::from(frame.status?.execution),
-            11 if index < self.current => U256::from(frame.status?.state),
+            11 if index < self.current => {
+                U256::from(self.storage.net_state(index, frame.status?.state)?)
+            }
             _ => return None,
         })
     }
