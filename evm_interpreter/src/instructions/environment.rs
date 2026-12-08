@@ -81,7 +81,7 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
             return self.stack.push_b160(if ctx.current().mode == 2 {
                 ctx.sender
             } else {
-                B160::from_limbs([0xaa, 0, 0])
+                ruint::aliases::B160::from_limbs([0xaa, 0, 0])
             });
         }
         #[cfg(feature = "eip-7645")]
