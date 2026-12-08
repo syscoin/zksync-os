@@ -303,6 +303,7 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
         resources_available_in_caller_frame: &mut S::Resources,
         call_request: &ExternalCallRequest<S>,
         callee_parameters: &CalleeAccountProperties,
+        frame_pricing: bool,
     ) -> Result<S::Resources, Self::SubsystemError> {
         let mut stipend = None;
 
@@ -315,7 +316,13 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
 
             // Positive value cost and stipend
             stipend = if !is_delegate && !call_request.nominal_token_value.is_zero() {
-                let positive_value_cost = S::Resources::from_ergs(Ergs(CALLVALUE * ERGS_PER_GAS));
+                // Bogota charges the stipend to the caller before granting it to the child.
+                let value_cost = if frame_pricing {
+                    CALLVALUE + CALL_STIPEND
+                } else {
+                    CALLVALUE
+                };
+                let positive_value_cost = S::Resources::from_ergs(Ergs(value_cost * ERGS_PER_GAS));
                 resources_available_in_caller_frame.charge(&positive_value_cost)?;
                 Some(Ergs(CALL_STIPEND * ERGS_PER_GAS))
             } else {
@@ -326,7 +333,8 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
             let callee_is_empty = callee_parameters.nonce == 0
                 && callee_parameters.unpadded_code_len == 0
                 && callee_parameters.nominal_token_balance.is_zero();
-            if !is_callcode_or_delegate
+            if !frame_pricing
+                && !is_callcode_or_delegate
                 && !call_request.nominal_token_value.is_zero()
                 && callee_is_empty
             {

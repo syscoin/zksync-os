@@ -97,6 +97,7 @@ pub trait ExecutionEnvironment<'ee, S: SystemTypes, Es: Subsystem>: Sized {
         resources_in_caller_frame: &mut S::Resources,
         call_request: &ExternalCallRequest<S>,
         callee_account_properties: &CalleeAccountProperties,
+        frame_pricing: bool,
     ) -> Result<S::Resources, Self::SubsystemError>;
 
     ///

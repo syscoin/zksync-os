@@ -41,6 +41,7 @@ impl<'ee, S: EthereumLikeTypes> SupportedEEVMState<'ee, S> {
         resources_in_caller_frame: &mut S::Resources,
         call_request: &ExternalCallRequest<S>,
         callee_account_properties: &CalleeAccountProperties,
+        frame_pricing: bool,
     ) -> Result<S::Resources, EESubsystemError> {
         match ee_version {
             ExecutionEnvironmentType::EVM => {
@@ -48,6 +49,7 @@ impl<'ee, S: EthereumLikeTypes> SupportedEEVMState<'ee, S> {
                     resources_in_caller_frame,
                     call_request,
                     callee_account_properties,
+                    frame_pricing,
                 )
                 .map_err(wrap_error!())
             }
