@@ -80,7 +80,9 @@ impl ScalarInner {
     }
 
     pub(super) fn to_be_bytes(self) -> [u8; 32] {
-        self.0.to_be_bytes().into()
+        let mut bytes = [0; 32];
+        bytes.copy_from_slice(&self.0.to_be_bytes());
+        bytes
     }
 
     pub(super) fn bits(&self, offset: usize, count: usize) -> u32 {
