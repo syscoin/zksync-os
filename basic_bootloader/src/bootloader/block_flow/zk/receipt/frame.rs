@@ -235,23 +235,7 @@ impl ValidatedFrames<'_, '_> {
         let execution_gas = u64::try_from(execution.saturating_sub(refund).max(floor))
             .map_err(|_| Error::Overflow)?;
         let gas_used = execution_gas.checked_add(state).ok_or(Error::Overflow)?;
-        let fee = self
-            .fee_budget(base, blob_price)
-            .map_err(|_| Error::FeeBudget)?;
-        let blob_gas = U256::from(tx.blob_hashes().len()) * U256::from(131_072);
-        let base_fee_paid = base
-            .checked_mul(U256::from(gas_used))
-            .and_then(|v| v.checked_add(blob_price.checked_mul(blob_gas)?))
-            .ok_or(Error::Overflow)?;
-        let available = fee
-            .max_cost
-            .checked_sub(base_fee_paid)
-            .ok_or(Error::FeeBudget)?;
-        let tip = tx
-            .header()
-            .max_priority_fee_per_gas
-            .saturating_mul(U256::from(gas_used))
-            .min(available);
+        let (base_fee_paid, tip, payer_refund) = self.settled_fees(gas_used, base, blob_price)?;
         Ok(Settlement {
             execution_gas,
             state_gas: state,
@@ -260,8 +244,45 @@ impl ValidatedFrames<'_, '_> {
             applied_refund: refund as u64,
             base_fee_paid,
             tip,
-            payer_refund: available - tip,
+            payer_refund,
         })
+    }
+
+    /// Derive the actual charge from final paid gas and the including block's prices.
+    /// The priority component can be capped by the signed fee budget.
+    pub fn charged_fee(&self, gas_used: u64, base: U256, blob_price: U256) -> Result<U256, Error> {
+        let (base_paid, tip, _) = self.settled_fees(gas_used, base, blob_price)?;
+        Ok(base_paid + tip)
+    }
+
+    fn settled_fees(
+        &self,
+        gas_used: u64,
+        base: U256,
+        blob_price: U256,
+    ) -> Result<(U256, U256, U256), Error> {
+        if u128::from(gas_used) > self.gas().max_gas {
+            return Err(Error::FeeBudget);
+        }
+        let fee = self
+            .fee_budget(base, blob_price)
+            .map_err(|_| Error::FeeBudget)?;
+        let blob_gas = U256::from(self.transaction().blob_hashes().len()) * U256::from(131_072);
+        let base_fee_paid = base
+            .checked_mul(U256::from(gas_used))
+            .and_then(|v| v.checked_add(blob_price.checked_mul(blob_gas)?))
+            .ok_or(Error::Overflow)?;
+        let available = fee
+            .max_cost
+            .checked_sub(base_fee_paid)
+            .ok_or(Error::FeeBudget)?;
+        let tip = self
+            .transaction()
+            .header()
+            .max_priority_fee_per_gas
+            .saturating_mul(U256::from(gas_used))
+            .min(available);
+        Ok((base_fee_paid, tip, available - tip))
     }
 }
 

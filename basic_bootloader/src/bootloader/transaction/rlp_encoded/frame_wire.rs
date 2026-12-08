@@ -147,6 +147,7 @@ pub struct FrameTransaction<'a> {
     header: FrameHeader<'a>,
     blob_hashes: BlobHashesList<'a>,
     frames: Rlp<'a>,
+    nonce_data: &'a [u8],
     before_frames: &'a [u8],
     after_frames: &'a [u8],
     signing_frames_len: usize,
@@ -165,8 +166,10 @@ impl<'a> FrameTransaction<'a> {
         let mut tx = outer.list()?;
         end(outer)?;
         let chain_id = tx.u256()?;
+        let nonce_start = tx.mark();
         end(tx.list()?)?; // nonce_keys is reserved and must be the empty list.
         let nonce = tx.u64()?;
+        let nonce_data = tx.consumed_since(nonce_start);
         if nonce == u64::MAX {
             return Err(InvalidTransaction::InvalidStructure);
         }
@@ -215,6 +218,7 @@ impl<'a> FrameTransaction<'a> {
                 max_priority_fee_per_gas,
             },
             blob_hashes,
+            nonce_data,
             frames,
             before_frames,
             after_frames,

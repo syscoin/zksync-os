@@ -39,6 +39,10 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
     }
 
     pub fn extcodesize(&mut self, system: &mut System<S>) -> InstructionResult {
+        #[cfg(feature = "dev-frame-vm")]
+        if system.frame_transaction.is_some() {
+            self.gas.spend_gas(gas_constants::WARM_STORAGE_READ_COST)?;
+        }
         self.gas.spend_gas_and_native(0, EXTCODESIZE_NATIVE_COST)?;
         let stack_top = self.stack.top_mut()?;
         let address = stack_top.to_b160();
@@ -66,6 +70,10 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
     }
 
     pub fn extcodecopy(&mut self, system: &mut System<S>) -> InstructionResult {
+        #[cfg(feature = "dev-frame-vm")]
+        if system.frame_transaction.is_some() {
+            self.gas.spend_gas(gas_constants::WARM_STORAGE_READ_COST)?;
+        }
         let (address, memory_offset, source_offset, len) = self.stack.pop_4()?;
         let address = address.to_b160();
         // first deal with locals memory
