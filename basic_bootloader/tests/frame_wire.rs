@@ -447,9 +447,11 @@ mod static_validity {
     fn intrinsic_floor_execution_cap_and_full_width_state() {
         let frame = Case::default();
         let base = 12_000 + 475;
+        let intrinsic = base + 32;
+        let floor = base + 128;
         assert_eq!(
             validate(&[Case {
-                execution: EXECUTION_GAS_CAP - base,
+                execution: EXECUTION_GAS_CAP - intrinsic,
                 ..frame
             }])
             .unwrap()
@@ -458,7 +460,7 @@ mod static_validity {
         );
         assert_eq!(
             validate(&[Case {
-                execution: EXECUTION_GAS_CAP - base + 1,
+                execution: EXECUTION_GAS_CAP - intrinsic + 1,
                 ..frame
             }]),
             Err(ValidationError::ExecutionGasCap)
@@ -468,8 +470,8 @@ mod static_validity {
             ..frame
         }])
         .unwrap();
-        assert_eq!(state.max_gas, u128::from(base) + u128::from(u64::MAX));
-        let allowed = (EXECUTION_GAS_CAP - base) as usize / 64;
+        assert_eq!(state.max_gas, u128::from(floor) + u128::from(u64::MAX));
+        let allowed = (EXECUTION_GAS_CAP - floor) as usize / 64;
         assert!(validate(&[Case {
             data: &vec![0; allowed],
             ..frame
@@ -490,8 +492,8 @@ mod static_validity {
             ..frame
         };
         let gas = validate(&[proof]).unwrap();
-        assert_eq!(gas.intrinsic, base + 4 * (63 + 4 + 2 * 4));
-        assert_eq!(gas.calldata_floor, base + 16 * 4 * 66);
+        assert_eq!(gas.intrinsic, intrinsic + 4 * (63 + 4 + 2 * 4));
+        assert_eq!(gas.calldata_floor, floor + 16 * 4 * 66);
         data[65] = 0xff;
         assert_eq!(
             validate(&[Case {
@@ -512,8 +514,28 @@ mod static_validity {
                 }])
                 .unwrap()
                 .intrinsic,
-                base + extra
+                intrinsic + extra
             );
+        }
+    }
+
+    #[test]
+    fn nonce_cost_counts_the_canonical_rlp_including_interior_zero_bytes() {
+        let frame = Case::default().encode();
+        for (seq, encoded_len, nonzero) in [(0, 2, 2), (1, 2, 2), (256, 4, 3)] {
+            let raw = envelope(
+                list(&[]),
+                encode(seq as u64),
+                core::slice::from_ref(&frame),
+                list(&[]),
+            );
+            let gas = FrameTransaction::decode(&raw)
+                .unwrap()
+                .validate_static()
+                .unwrap()
+                .gas();
+            assert_eq!(gas.intrinsic, 12_475 + 4 * (encoded_len + 3 * nonzero));
+            assert_eq!(gas.calldata_floor, 12_475 + 64 * encoded_len);
         }
     }
 
@@ -533,13 +555,13 @@ mod static_validity {
             ]));
             tx
         };
-        let required = 12_475 * 2 + 131_072 * 3;
-        let bytes = raw(encode(required + 12_476u64), encode(&[0xff; 32][..]));
+        let required = 12_603 * 2 + 131_072 * 3;
+        let bytes = raw(encode(required + 12_604u64), encode(&[0xff; 32][..]));
         let tx = FrameTransaction::decode(&bytes).unwrap();
         let valid = tx.validate_static().unwrap();
         let budget = valid.fee_budget(U256::from(2), U256::from(3)).unwrap();
         assert_eq!(budget.required_max_fee, U256::from(required));
-        assert_eq!(budget.max_priority_fee, U256::from(12_476u64));
+        assert_eq!(budget.max_priority_fee, U256::from(12_604u64));
         assert_eq!(budget.gas_price, U256::from(3));
         assert_eq!(budget.max_cost, tx.header().max_fee);
         for (base, blob) in [(U256::MAX, U256::ZERO), (U256::ZERO, U256::MAX)] {

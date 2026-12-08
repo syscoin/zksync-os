@@ -169,6 +169,10 @@ fn refund_and_floor_keep_state_gas_and_block_capacity_independent() {
     assert_eq!(r.gas_used, r.execution_gas + 195840);
     let fee = checked.fee_budget(base, U256::ZERO).unwrap();
     assert_eq!(r.payer_refund + r.base_fee_paid + r.tip, fee.max_cost);
+    assert_eq!(
+        checked.charged_fee(r.gas_used, base, U256::ZERO).unwrap(),
+        r.base_fee_paid + r.tip
+    );
     assert_eq!(r.tip, U256::from(3) * U256::from(r.gas_used));
     let invalid = [result(Status::Success, 20001, 0, 0), included[1]];
     assert_eq!(

@@ -10009,6 +10009,7 @@ dependencies = [
  "evm_interpreter",
  "forward_system",
  "ruint",
+ "serde_json",
  "tempfile",
  "zk_ee",
  "zksync_os_interface",

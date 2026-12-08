@@ -29,6 +29,7 @@ dev-frame-block = ["dev-frame-inspection", "basic_bootloader/dev-frame-block"]
 dev-frame-inspection = ["basic_bootloader/dev-frame-inspection"]
 
 [dev-dependencies]
+serde_json = "1"
 zksync_os_runner = { path = "../zksync_os_runner" }
 forward_system = { path = "../forward_system", default-features = false, features = ["testing"] }
 bincode = "1.3"

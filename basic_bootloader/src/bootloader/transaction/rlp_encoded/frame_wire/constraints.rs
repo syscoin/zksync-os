@@ -58,8 +58,12 @@ impl<'a> FrameTransaction<'a> {
         let mut seen_expiry = false;
         let mut frame_execution = 0u64;
         let mut frame_state = 0u64;
-        let mut intrinsic = 12_000u64;
-        let mut calldata_floor = intrinsic;
+        // Bogota's executable fee rules (4e1f4b2e) price the canonical RLP of
+        // both nonce fields. The d44d2fd4 wire restricts the keys field to [].
+        let nonce_len = self.nonce_data.len() as u64;
+        let nonce_nonzero = self.nonce_data.iter().filter(|b| **b != 0).count() as u64;
+        let mut intrinsic = 12_000 + 4 * (nonce_len + 3 * nonce_nonzero);
+        let mut calldata_floor = 12_000 + 64 * nonce_len;
         for frame in self.frames() {
             let atomic = frame.flags & ATOMIC_BATCH != 0;
             if frame.mode != FrameMode::Sender && frame.value != U256::ZERO {

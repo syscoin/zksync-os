@@ -22,7 +22,28 @@ where
         validator: &mut impl TxValidator<S>,
     ) -> Result<F::ExecutionResult<'a>, TxError> {
         let transaction = Transaction::try_from_buffer(initial_calldata_buffer, system)?;
+        Self::process_parsed_transaction::<Config>(
+            transaction,
+            system,
+            system_functions,
+            memories,
+            is_first_tx,
+            block_data_keeper,
+            tracer,
+            validator,
+        )
+    }
 
+    pub(crate) fn process_parsed_transaction<Config: BasicBootloaderExecutionConfig>(
+        transaction: Transaction<S::Allocator>,
+        system: &mut System<S>,
+        system_functions: &mut HooksStorage<S, S::Allocator>,
+        memories: RunnerMemoryBuffers<'a>,
+        is_first_tx: bool,
+        block_data_keeper: &mut impl BlockTransactionsDataKeeper<S, F>,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+    ) -> Result<F::ExecutionResult<'a>, TxError> {
         #[cfg(feature = "dev-frame-block")]
         if transaction.local_frame().is_some() && !F::LOCAL_FRAME_CALLS {
             return Err(InvalidTransaction::InvalidEncoding.into());

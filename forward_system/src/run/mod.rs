@@ -181,7 +181,7 @@ pub fn run_block<
     .map(|(block, _)| block)
 }
 
-fn run_block_with_frame_receipts<
+pub fn run_block_with_frame_receipts<
     T: ReadStorageTree,
     PS: PreimageSource,
     TS: TxSource,

@@ -45,6 +45,7 @@ panic = "abort"
 debug = false
 
 [features]
+dev-frame-vm = ["proof_running_system/dev-frame-vm"]
 dev-frame-block = ["proof_running_system/dev-frame-block"]
 scalloc = ["proof_running_system/scalloc"]
 print_debug_info = ["proof_running_system/error_origins", "proof_running_system/global-alloc"]

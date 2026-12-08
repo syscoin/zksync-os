@@ -32,6 +32,11 @@ where
     ) -> Result<(), BootloaderSubsystemError> {
         cycle_marker::start!("run_tx_loop");
 
+        #[cfg(feature = "dev-frame-vm")]
+        let canonical_frames =
+            BasicBootloader::<S, ZkTransactionFlowOnlyEOA<S>>::canonical_block_profile(system)?;
+        #[cfg(feature = "dev-frame-vm")]
+        let (mut execution_gas_used, mut state_gas_used, mut paid_gas_used) = (0u64, 0u64, 0u64);
         let mut is_first_tx = true;
         // Service blocks are blocks that only contain service transactions,
         // optionally prefixed by a single upgrade tx.
@@ -87,6 +92,27 @@ where
                     // TODO: consider actually using block_data here
                     let mut nop_keeper = NopTransactionDataKeeper;
 
+                    #[cfg(feature = "dev-frame-vm")]
+                    let tx_result = if canonical_frames {
+                        BasicBootloader::<S, ZkTransactionFlowOnlyEOA<S>>::process_canonical_block_transaction::<Config>(
+                            initial_calldata_buffer, system, system_functions, memories.reborrow(),
+                            is_first_tx, &mut nop_keeper, tracer, validator, execution_gas_used, state_gas_used,
+                        )
+                    } else {
+                        BasicBootloader::<S, ZkTransactionFlowOnlyEOA<S>>::process_transaction::<
+                            Config,
+                        >(
+                            initial_calldata_buffer,
+                            system,
+                            system_functions,
+                            memories.reborrow(),
+                            is_first_tx,
+                            &mut nop_keeper,
+                            tracer,
+                            validator,
+                        )
+                    };
+                    #[cfg(not(feature = "dev-frame-vm"))]
                     let tx_result =
                         BasicBootloader::<S, ZkTransactionFlowOnlyEOA<S>>::process_transaction::<
                             Config,
@@ -159,8 +185,33 @@ where
                             )?;
 
                             // Do not update the accumulators yet, we may need to revert the transaction
+                            #[cfg(not(feature = "dev-frame-vm"))]
                             let next_block_gas_used =
                                 block_data.block_gas_used + tx_processing_result.gas_used;
+                            #[cfg(not(feature = "dev-frame-vm"))]
+                            let next_paid_gas = next_block_gas_used;
+                            #[cfg(feature = "dev-frame-vm")]
+                            let (next_execution, next_state, next_paid_gas) = {
+                                let (execution, state) = tx_processing_result
+                                    .frame_receipt
+                                    .as_ref()
+                                    .map_or((tx_processing_result.gas_used, 0), |r| {
+                                        (r.block_execution_gas, r.state_gas)
+                                    });
+                                (
+                                    execution_gas_used.checked_add(execution).ok_or_else(|| {
+                                        internal_error!("block execution gas overflow")
+                                    })?,
+                                    state_gas_used.checked_add(state).ok_or_else(|| {
+                                        internal_error!("block state gas overflow")
+                                    })?,
+                                    paid_gas_used
+                                        .checked_add(tx_processing_result.gas_used)
+                                        .ok_or_else(|| internal_error!("block fee gas overflow"))?,
+                                )
+                            };
+                            #[cfg(feature = "dev-frame-vm")]
+                            let next_block_gas_used = next_execution.max(next_state);
                             let next_block_pubdata_used =
                                 block_data.block_pubdata_used + tx_processing_result.pubdata_used;
                             let block_logs_used = system.io.logs_len();
@@ -194,7 +245,7 @@ where
                                     compute_receipt_hash(
                                         tx_processing_result.tx_type,
                                         &tx_status,
-                                        &next_block_gas_used,
+                                        &next_paid_gas,
                                         system.io.events_in_this_tx_iterator(),
                                     )
                                 };
@@ -205,7 +256,7 @@ where
                                     None => legacy_receipt(),
                                     Some(executed) => {
                                         let receipt = receipt::frame::Receipt::new(
-                                            next_block_gas_used,
+                                            next_paid_gas,
                                             executed.payer,
                                             &executed.results,
                                             system.io.events_in_this_tx_iterator(),
@@ -221,6 +272,12 @@ where
                                     }
                                 };
                                 // Now update the accumulators
+                                #[cfg(feature = "dev-frame-vm")]
+                                {
+                                    execution_gas_used = next_execution;
+                                    state_gas_used = next_state;
+                                    paid_gas_used = next_paid_gas;
+                                }
                                 block_data.block_gas_used = next_block_gas_used;
                                 block_data.block_computational_native_used =
                                     next_block_computational_native_used;
