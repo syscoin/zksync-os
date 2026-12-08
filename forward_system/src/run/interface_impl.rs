@@ -5,7 +5,7 @@ use crate::run::output::BlockOutput;
 use crate::run::output::TxResult;
 use crate::run::tracing_impl::TracerWrapped;
 use crate::run::validator_impl::ValidatorWrapped;
-use crate::run::{run_block, simulate_tx, FriVerifierArtifacts};
+use crate::run::{run_block_with_frame_receipts, simulate_tx, FriVerifierArtifacts};
 use std::sync::Arc;
 use zk_ee::system::metadata::chain_config::ChainConfig;
 use zk_ee::system::metadata::zk_metadata::BlockMetadataFromOracle;
@@ -47,11 +47,49 @@ impl RunBlock for RunBlockForward {
         tracer: &mut Tracer,
         validator: &mut Validator,
     ) -> Result<Self::BlockOutput, Self::Error> {
+        self.run_block_with_frame_receipts(
+            config,
+            block_context,
+            storage,
+            preimage_source,
+            tx_source,
+            fri_proof_sidecar,
+            tx_result_callback,
+            tracer,
+            validator,
+        )
+        .map(|(block, _)| block)
+    }
+}
+
+impl RunBlockForward {
+    /// Sidecar entries are indexed into BlockOutput.tx_results, including rejected attempts.
+    pub fn run_block_with_frame_receipts<
+        Storage: ReadStorage,
+        PreimgSrc: PreimageSource,
+        TrSrc: TxSource,
+        FriSidecar: FriProofSidecarSource,
+        TrCallback: TxResultCallback,
+        Tracer: AnyTracer,
+        Validator: AnyTxValidator,
+        BlockContext: AnyBlockContext,
+    >(
+        &self,
+        config: ChainConfig,
+        block_context: BlockContext,
+        storage: Storage,
+        preimage_source: PreimgSrc,
+        tx_source: TrSrc,
+        fri_proof_sidecar: FriSidecar,
+        tx_result_callback: TrCallback,
+        tracer: &mut Tracer,
+        validator: &mut Validator,
+    ) -> Result<(BlockOutput, Vec<(usize, Vec<u8>)>), ForwardSubsystemError> {
         let evm_tracer = tracer.as_evm().expect("only EVM tracers are supported");
         let evm_tx_validator = validator
             .as_evm()
             .expect("only EVM validators are supported");
-        run_block(
+        run_block_with_frame_receipts(
             config,
             BlockMetadataFromOracle::from_interface(block_context),
             storage,

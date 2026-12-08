@@ -17,6 +17,7 @@ pub use zksync_os_interface::types::TxProcessingOutputOwned;
 
 pub struct ForwardRunningResultKeeper<TR: TxResultCallback, T: 'static + Sized = ()> {
     pub block_header: Option<T>,
+    pub frame_receipts: Vec<(usize, Vec<u8>)>,
     pub events: Vec<GenericEventContent<MAX_EVENT_TOPICS, EthereumIOTypesConfig>>,
     pub logs: Vec<GenericLogContent<EthereumIOTypesConfig>>,
     pub storage_writes: Vec<(B160, Bytes32, Bytes32)>,
@@ -33,6 +34,7 @@ impl<TR: TxResultCallback, T: 'static + Sized> ForwardRunningResultKeeper<TR, T>
     pub fn new(tx_result_callback: TR) -> Self {
         Self {
             block_header: None,
+            frame_receipts: Vec::new(),
             events: vec![],
             logs: vec![],
             storage_writes: vec![],
@@ -91,6 +93,22 @@ impl<TR: TxResultCallback, T: 'static + Sized> ResultKeeperExt<EthereumIOTypesCo
     for ForwardRunningResultKeeper<TR, T>
 {
     type BlockHeader = T;
+
+    fn canonical_frame_receipt(
+        &mut self,
+        encode: impl FnOnce(&mut dyn zk_ee::utils::write_bytes::WriteBytes),
+    ) {
+        struct Bytes(Vec<u8>);
+        impl zk_ee::utils::write_bytes::WriteBytes for Bytes {
+            fn write(&mut self, bytes: &[u8]) {
+                self.0.extend_from_slice(bytes);
+            }
+        }
+        let mut envelope = Bytes(Vec::new());
+        encode(&mut envelope);
+        self.frame_receipts
+            .push((self.tx_results.len(), envelope.0));
+    }
 
     fn tx_processed(
         &mut self,
@@ -201,6 +219,13 @@ impl<TR: TxResultCallback, T: 'static + Sized> ResultKeeperExt<EthereumIOTypesCo
 {
     type BlockHeader = T;
 
+    fn canonical_frame_receipt(
+        &mut self,
+        encode: impl FnOnce(&mut dyn zk_ee::utils::write_bytes::WriteBytes),
+    ) {
+        self.forward_running_rk.canonical_frame_receipt(encode);
+    }
+
     fn tx_processed(
         &mut self,
         tx_result: Result<
@@ -227,5 +252,36 @@ impl<TR: TxResultCallback, T: 'static + Sized> ResultKeeperExt<EthereumIOTypesCo
 
     fn get_gas_used(&self) -> u64 {
         self.forward_running_rk.get_gas_used()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run::test_impl::NoopTxCallback;
+    use basic_bootloader::bootloader::errors::InvalidTransaction;
+
+    #[test]
+    fn frame_receipt_indices_count_original_transaction_attempts() {
+        let mut keeper = ForwardRunningResultKeeper::<_, ()>::new(NoopTxCallback);
+        let success = || TxProcessingOutput {
+            status: true,
+            output: &[],
+            contract_address: None,
+            gas_used: 1,
+            gas_refunded: 0,
+            computational_native_used: 1,
+            native_used: 1,
+            pubdata_used: 0,
+        };
+        keeper.tx_processed(Err(InvalidTransaction::InvalidEncoding));
+        keeper.canonical_frame_receipt(|w| w.write(&[6, 1]));
+        keeper.tx_processed(Ok(success()));
+        keeper.tx_processed(Ok(success()));
+        keeper.tx_processed(Err(InvalidTransaction::InvalidEncoding));
+        keeper.canonical_frame_receipt(|w| w.write(&[6, 2]));
+        keeper.tx_processed(Ok(success()));
+        assert_eq!(keeper.frame_receipts, [(1, vec![6, 1]), (4, vec![6, 2])]);
+        assert_eq!(keeper.tx_results.len(), 5);
     }
 }

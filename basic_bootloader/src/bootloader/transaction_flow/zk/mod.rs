@@ -52,6 +52,8 @@ pub struct ZkTransactionFlowOnlyEOA<S: EthereumLikeTypes> {
 
 #[derive(Debug)]
 pub struct ZkTxResult<'a> {
+    #[cfg(feature = "dev-frame-vm")]
+    pub frame_receipt: Option<crate::bootloader::block_flow::zk::receipt::frame::ExecutedFrames>,
     pub result: ExecutionResult<'a, EthereumIOTypesConfig>,
     pub tx_hash: Bytes32,
     pub tx_type: u8,
@@ -605,6 +607,8 @@ where
         Self::verify_intrinsic_native(system, &context);
 
         ZkTxResult {
+            #[cfg(feature = "dev-frame-vm")]
+            frame_receipt: None,
             result,
             tx_hash: context.tx_hash,
             tx_type: transaction.tx_type(),

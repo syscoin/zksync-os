@@ -10,7 +10,7 @@ mod metadata_op;
 mod post_init_op;
 mod post_tx_op;
 mod pre_tx_loop;
-mod receipt;
+pub mod receipt;
 mod tx_loop;
 
 pub use self::batch_data::*;

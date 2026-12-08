@@ -166,6 +166,39 @@ pub fn run_block<
     tracer: &mut impl Tracer<ForwardRunningSystem>,
     validator: &mut impl TxValidator<ForwardRunningSystem>,
 ) -> Result<BlockOutput, ForwardSubsystemError> {
+    run_block_with_frame_receipts(
+        chain_config,
+        block_context,
+        tree,
+        preimage_source,
+        tx_source,
+        fri_proof_sidecar,
+        fri_verifier_artifacts,
+        tx_result_callback,
+        tracer,
+        validator,
+    )
+    .map(|(block, _)| block)
+}
+
+fn run_block_with_frame_receipts<
+    T: ReadStorageTree,
+    PS: PreimageSource,
+    TS: TxSource,
+    FS: FriProofSidecarSource,
+    TR: TxResultCallback,
+>(
+    chain_config: ChainConfig,
+    block_context: BlockContext,
+    tree: T,
+    preimage_source: PS,
+    tx_source: TS,
+    fri_proof_sidecar: FS,
+    fri_verifier_artifacts: Option<Arc<FriVerifierArtifacts>>,
+    tx_result_callback: TR,
+    tracer: &mut impl Tracer<ForwardRunningSystem>,
+    validator: &mut impl TxValidator<ForwardRunningSystem>,
+) -> Result<(BlockOutput, Vec<(usize, Vec<u8>)>), ForwardSubsystemError> {
     let block_metadata_responder = BlockMetadataResponder {
         block_metadata: block_context,
     };
@@ -195,7 +228,8 @@ pub fn run_block<
         tracer,
         validator,
     );
-    Ok(result_keeper.into())
+    let receipts = core::mem::take(&mut result_keeper.frame_receipts);
+    Ok((result_keeper.into(), receipts))
 }
 
 // Returns (prover_input, block_output, pubdata)

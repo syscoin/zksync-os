@@ -1,5 +1,7 @@
 //! The ZK receipt-hash leaf used to build the block header's `receipts_root`.
 
+pub mod frame;
+
 use crate::bootloader::rlp::{CachingRLPEncodable, ReceiptEncoder};
 use crate::bootloader::transaction_flow::logs_bloom::LogsBloom;
 use crypto::blake2s::Blake2s256;

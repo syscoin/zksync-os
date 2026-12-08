@@ -170,12 +170,6 @@ where
                                 &tx_processing_result.result,
                                 ExecutionResult::Success { .. }
                             );
-                            let receipt_hash = compute_receipt_hash(
-                                tx_processing_result.tx_type,
-                                &tx_status,
-                                &next_block_gas_used,
-                                system.io.events_in_this_tx_iterator(),
-                            );
                             let computational_native_used =
                                 tx_processing_result.computational_native_used;
                             let next_block_computational_native_used = block_data
@@ -196,6 +190,36 @@ where
                                 system.finish_global_frame(Some(&pre_tx_rollback_handle))?;
                                 result_keeper.tx_processed(Err(err));
                             } else {
+                                let legacy_receipt = || {
+                                    compute_receipt_hash(
+                                        tx_processing_result.tx_type,
+                                        &tx_status,
+                                        &next_block_gas_used,
+                                        system.io.events_in_this_tx_iterator(),
+                                    )
+                                };
+                                #[cfg(not(feature = "dev-frame-vm"))]
+                                let receipt_hash = legacy_receipt();
+                                #[cfg(feature = "dev-frame-vm")]
+                                let receipt_hash = match &tx_processing_result.frame_receipt {
+                                    None => legacy_receipt(),
+                                    Some(executed) => {
+                                        let receipt = receipt::frame::Receipt::new(
+                                            next_block_gas_used,
+                                            executed.payer,
+                                            &executed.results,
+                                            system.io.events_in_this_tx_iterator(),
+                                        )
+                                        .map_err(|_| {
+                                            internal_error!("inconsistent canonical frame receipt")
+                                        })?;
+                                        let hash = receipt.zk_leaf();
+                                        result_keeper.canonical_frame_receipt(|out| {
+                                            receipt.encode_into(out)
+                                        });
+                                        hash
+                                    }
+                                };
                                 // Now update the accumulators
                                 block_data.block_gas_used = next_block_gas_used;
                                 block_data.block_computational_native_used =
