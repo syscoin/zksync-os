@@ -93,6 +93,7 @@ fn run() {
     let from = Address::from(sender.to_be_bytes::<20>());
     let mut history = [U256::ZERO; 256];
     let mut prior = None;
+    let mut state_after = None;
     for (i, v) in reference["transactions"]
         .as_array()
         .unwrap()
@@ -118,22 +119,26 @@ fn run() {
         }
         let accepted = transactions.len();
         transactions.push(EncodedTx::Rlp(raw.clone(), from));
+        let config = ChainConfig::new(31_337, false, 1 << 24).unwrap();
+        let context = BlockContext {
+            block_hashes: BlockHashes(history),
+            block_number: 1 + i as u64,
+            timestamp: 1000 + i as u64,
+            eip1559_basefee: U256::ONE,
+            native_price: U256::ZERO,
+            pubdata_price: U256::ZERO,
+            blob_fee: U256::ONE,
+            coinbase: B160::from_be_bytes([0xab; 20]),
+            ..BlockContext::new_for_test()
+        };
         let (out, receipts) = run_block_with_frame_receipts(
-            ChainConfig::new(31_337, false, 1 << 24).unwrap(),
-            BlockContext {
-                block_hashes: BlockHashes(history),
-                block_number: 1 + i as u64,
-                timestamp: 1000 + i as u64,
-                eip1559_basefee: U256::ONE,
-                native_price: U256::ZERO,
-                pubdata_price: U256::ZERO,
-                blob_fee: U256::ONE,
-                coinbase: B160::from_be_bytes([0xab; 20]),
-                ..BlockContext::new_for_test()
-            },
+            config,
+            context,
             tree.clone(),
             pre.clone(),
-            TxListSource { transactions },
+            TxListSource {
+                transactions: transactions.into(),
+            },
             NoFriProofSidecar,
             None,
             NoopTxCallback,
@@ -161,6 +166,51 @@ fn run() {
             U256::from(out.header.gas_used),
             number(v["headerGasUsed"].as_str().unwrap())
         );
+        if let Some(dist) = std::env::var_os("ZKOS_CANONICAL_FRAME_GUEST") {
+            use forward_system::run::{
+                generate_batch_proof_input, test_impl::InMemoryBatchState, BatchBlockInput,
+                StorageCommitment,
+            };
+            use zk_ee::common_structs::{DACommitmentScheme, ProofData};
+            let generated = generate_batch_proof_input(
+                ProofData {
+                    state_root_view: StorageCommitment {
+                        root: *tree.storage_tree.root(),
+                        next_free_slot: tree.storage_tree.next_free_slot,
+                    },
+                    last_block_timestamp: context.timestamp - 1,
+                },
+                InMemoryBatchState {
+                    tree: tree.clone(),
+                    preimage_source: pre.clone(),
+                },
+                vec![BatchBlockInput {
+                    block_context: context,
+                    tx_source: TxListSource {
+                        transactions: vec![EncodedTx::Rlp(raw.clone(), from)].into(),
+                    },
+                }],
+                DACommitmentScheme::SyscoinPoDA,
+                config,
+            )
+            .unwrap();
+            assert_eq!(generated.block_outputs[0].header.hash(), out.header.hash());
+            let pi = &generated.batch_public_input;
+            if let Some(parent) = state_after {
+                assert_eq!(pi.state_before, parent);
+            }
+            state_after = Some(pi.state_after);
+            let run = zksync_os_runner::Runner::new(dist.into())
+                .with_cycles(500_000_000)
+                .run(&generated.prover_input);
+            let registers: Vec<_> = run.output.into_iter().flat_map(u32::to_le_bytes).collect();
+            assert_eq!(registers, pi.hash());
+            eprintln!(
+                "private canonical frame batch {} public input {}",
+                i + 1,
+                hex::encode(pi.hash())
+            );
+        }
         history.rotate_left(1);
         history[255] = U256::from_be_bytes(out.header.hash().0);
         for w in out.storage_writes {
