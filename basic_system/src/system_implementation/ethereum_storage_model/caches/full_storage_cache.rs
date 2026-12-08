@@ -78,7 +78,7 @@ impl<
         Ok(())
     }
 
-    fn write(
+    fn write<const FRAME: bool>(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
@@ -86,7 +86,13 @@ impl<
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
         oracle: &mut impl IOOracle,
-    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageKey, SystemError> {
+    ) -> Result<
+        (
+            <Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+            zk_ee::system::SlotChange,
+        ),
+        SystemError,
+    > {
         let key = WarmStorageKey {
             address: *address,
             key: *key,
@@ -94,7 +100,7 @@ impl<
 
         let old_value = self
             .slot_values
-            .apply_write_impl(ee_type, &key, new_value, oracle, resources)?;
+            .apply_write_impl::<FRAME>(ee_type, &key, new_value, oracle, resources)?;
 
         Ok(old_value)
     }

@@ -73,6 +73,7 @@ where
             current: 0,
             verified_claims: Vec::new_in(alloc.clone()),
             authority: FrameAuthority::default(),
+            storage: zk_ee::system::frame_context::FrameStorage::new(alloc.clone()),
         };
         // Install the transaction context before its I/O snapshots so nested calls
         // restore the approval bits at the same boundary as balances and nonces.

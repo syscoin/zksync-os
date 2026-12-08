@@ -41,7 +41,7 @@ pub trait StorageCacheModel: Sized + SnapshottableIo {
     ) -> Result<(), SystemError>;
 
     // returns old value
-    fn write(
+    fn write<const FRAME: bool>(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
@@ -49,8 +49,14 @@ pub trait StorageCacheModel: Sized + SnapshottableIo {
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
         oracle: &mut impl IOOracle,
-        // cold_value_oracle_fn: impl FnMut() -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageValue, InternalError>
-    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageKey, SystemError>;
+        // cold_value_oracle_fn: impl FnMut() -> Result<(<Self::IOTypes as SystemIOTypesConfig>::StorageValue, InternalError>
+    ) -> Result<
+        (
+            <Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+            zk_ee::system::SlotChange,
+        ),
+        SystemError,
+    >;
 
     // special access function for account properties. Not all enum options could be supported
     fn read_special_account_property<T: SpecialAccountProperty>(

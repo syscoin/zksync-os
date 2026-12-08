@@ -85,7 +85,7 @@ impl<
         Ok(())
     }
 
-    fn write(
+    fn write<const FRAME: bool>(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
@@ -93,7 +93,13 @@ impl<
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
         oracle: &mut impl IOOracle,
-    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageValue, SystemError> {
+    ) -> Result<
+        (
+            <Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+            zk_ee::system::SlotChange,
+        ),
+        SystemError,
+    > {
         let key = WarmStorageKey {
             address: *address,
             key: *key,
@@ -101,7 +107,7 @@ impl<
 
         let old_value = self
             .0
-            .apply_write_impl(ee_type, &key, new_value, oracle, resources)?;
+            .apply_write_impl::<FRAME>(ee_type, &key, new_value, oracle, resources)?;
 
         Ok(old_value)
     }
@@ -166,7 +172,8 @@ impl<
 
         let old_value = self
             .0
-            .apply_write_impl(ee_type, &key, &new_value, oracle, resources)?;
+            .apply_write_impl::<false>(ee_type, &key, &new_value, oracle, resources)?
+            .0;
 
         let old_value = unsafe {
             // we checked TypeId above, so we reinterpret. No drop/forget needed

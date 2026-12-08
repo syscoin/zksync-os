@@ -152,7 +152,7 @@ impl<
             .touch(ee_type, resources, address, key, oracle)
     }
 
-    fn storage_write(
+    fn storage_write<const FRAME: bool>(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
@@ -160,9 +160,15 @@ impl<
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
         oracle: &mut impl IOOracle,
-    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageValue, SystemError> {
+    ) -> Result<
+        (
+            <Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+            zk_ee::system::SlotChange,
+        ),
+        SystemError,
+    > {
         self.storage_cache
-            .write(ee_type, resources, address, key, new_value, oracle)
+            .write::<FRAME>(ee_type, resources, address, key, new_value, oracle)
     }
 
     fn read_account_properties<

@@ -175,6 +175,27 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         value.write_be_bytes_into(&mut value_buf);
         let value = Bytes32::from_array(value_buf);
 
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(ctx) = system.frame_transaction.as_mut() {
+            let change = system.io.storage_write_with_profile::<false, true>(
+                THIS_EE_TYPE,
+                self.gas.resources_mut(),
+                &self.address,
+                &index,
+                &value,
+            )?;
+            if !ctx.storage.apply(
+                ctx.current,
+                &mut ctx.authority,
+                (self.address, index),
+                change,
+            ) {
+                // The EVM exceptional halt reverts the preceding cache write and refund too.
+                return Err(EvmError::OutOfGas.into());
+            }
+            tracer.on_storage_write(THIS_EE_TYPE, false, self.address, index, value);
+            return Ok(());
+        }
         system.io.storage_write::<false>(
             THIS_EE_TYPE,
             self.gas.resources_mut(),

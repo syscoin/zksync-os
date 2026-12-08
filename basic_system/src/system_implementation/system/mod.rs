@@ -27,6 +27,9 @@ pub use self::io_subsystem::*;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EthereumLikeStorageAccessCostModel;
 
+const FRAME_STORAGE_WRITE: u64 = 10_000;
+const FRAME_CLEAR_REFUND: u64 = (FRAME_STORAGE_WRITE + COLD_SLOAD_COST) * 4800 / 5000;
+
 impl<R: Resources> StorageAccessPolicy<R, Bytes32> for EthereumLikeStorageAccessCostModel {
     fn charge_warm_storage_read(
         &self,
@@ -66,7 +69,7 @@ impl<R: Resources> StorageAccessPolicy<R, Bytes32> for EthereumLikeStorageAccess
         resources.charge(&R::from_ergs_and_native(ergs, native))
     }
 
-    fn charge_storage_write_extra(
+    fn charge_storage_write_extra<const FRAME: bool>(
         &self,
         ee_type: ExecutionEnvironmentType,
         initial_value: &Bytes32,
@@ -80,7 +83,13 @@ impl<R: Resources> StorageAccessPolicy<R, Bytes32> for EthereumLikeStorageAccess
         let ergs = match ee_type {
             ExecutionEnvironmentType::NoEE => Ergs::empty(),
             ExecutionEnvironmentType::EVM => {
-                let total_cost = if new_value == current_value {
+                let total_cost = if FRAME {
+                    if current_value == initial_value && new_value != current_value {
+                        FRAME_STORAGE_WRITE
+                    } else {
+                        0
+                    }
+                } else if new_value == current_value {
                     0
                 } else if current_value == initial_value {
                     if initial_value.is_zero() {
@@ -97,7 +106,7 @@ impl<R: Resources> StorageAccessPolicy<R, Bytes32> for EthereumLikeStorageAccess
                     // In EVM spec there's a discrepancy for cold read and cold write costs. Cold
                     // writes add another 100 from thin air.
                     // Uses access warmness (EIP-2929): warm after any SLOAD or SSTORE.
-                    if is_warm_access == false { total_cost + 100 }
+                    if !FRAME && !is_warm_access { total_cost + 100 }
                     else { total_cost };
 
                 Ergs(total_cost * ERGS_PER_GAS)
@@ -127,7 +136,7 @@ impl<R: Resources> StorageAccessPolicy<R, Bytes32> for EthereumLikeStorageAccess
 
     /// Refund some resources if needed
     #[allow(unused_variables)]
-    fn refund_for_storage_write(
+    fn refund_for_storage_write<const FRAME: bool>(
         &self,
         ee_type: ExecutionEnvironmentType,
         value_at_tx_start: &Bytes32,
@@ -137,23 +146,27 @@ impl<R: Resources> StorageAccessPolicy<R, Bytes32> for EthereumLikeStorageAccess
         refund_counter: &mut R,
     ) -> Result<(), SystemError> {
         if ee_type == ExecutionEnvironmentType::EVM {
+            let clear_refund = if FRAME { FRAME_CLEAR_REFUND } else { 4800 };
             // EVM specific refunds calculation
             {
                 if current_value != new_value {
                     if current_value == value_at_tx_start {
                         if !value_at_tx_start.is_zero() && new_value.is_zero() {
-                            refund_counter.add_ergs(Ergs(4800 * ERGS_PER_GAS));
+                            refund_counter.add_ergs(Ergs(clear_refund * ERGS_PER_GAS));
                         }
                     } else {
                         if !value_at_tx_start.is_zero() {
                             if current_value.is_zero() {
-                                refund_counter.charge(&R::from_ergs(Ergs(4800 * ERGS_PER_GAS)))?;
+                                refund_counter
+                                    .charge(&R::from_ergs(Ergs(clear_refund * ERGS_PER_GAS)))?;
                             } else if new_value.is_zero() {
-                                refund_counter.add_ergs(Ergs(4800 * ERGS_PER_GAS));
+                                refund_counter.add_ergs(Ergs(clear_refund * ERGS_PER_GAS));
                             }
                         }
                         if new_value == value_at_tx_start {
-                            if value_at_tx_start.is_zero() {
+                            if FRAME {
+                                refund_counter.add_ergs(Ergs(FRAME_STORAGE_WRITE * ERGS_PER_GAS));
+                            } else if value_at_tx_start.is_zero() {
                                 refund_counter.add_ergs(Ergs((20000 - 100) * ERGS_PER_GAS));
                             } else {
                                 refund_counter.add_ergs(Ergs((5000 - 2100 - 100) * ERGS_PER_GAS));

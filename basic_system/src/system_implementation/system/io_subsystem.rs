@@ -115,14 +115,14 @@ impl<
         }
     }
 
-    fn storage_write<const TRANSIENT: bool>(
+    fn storage_write_with_profile<const TRANSIENT: bool, const FRAME: bool>(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
         address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         value_to_write: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
-    ) -> Result<(), SystemError> {
+    ) -> Result<zk_ee::system::SlotChange, SystemError> {
         if TRANSIENT {
             let ergs = match ee_type {
                 ExecutionEnvironmentType::NoEE => Ergs::empty(),
@@ -137,9 +137,9 @@ impl<
             };
             self.transient_storage.apply_write(&key, value_to_write)?;
 
-            Ok(())
+            Ok(zk_ee::system::SlotChange::None)
         } else {
-            let _ = self.storage.storage_write(
+            let (_, change) = self.storage.storage_write::<FRAME>(
                 ee_type,
                 resources,
                 address,
@@ -147,7 +147,7 @@ impl<
                 value_to_write,
                 &mut self.oracle,
             )?;
-            Ok(())
+            Ok(change)
         }
     }
 
