@@ -73,7 +73,7 @@ impl<
 
     /// Read element and initialize it if needed
     fn materialize_element<'a>(
-        cache: &'a mut HistoryMap<K, V, A>,
+        cache: &'a mut HistoryMap<K, StoredValue<V>, A>,
         key: &'a K,
     ) -> Result<HistoryMapItemRefMut<'a, K, StoredValue<V>, A>, SystemError>
     where
