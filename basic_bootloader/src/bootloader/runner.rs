@@ -28,6 +28,22 @@ use zk_ee::{internal_error, out_of_ergs_error};
 use super::errors::BootloaderInterfaceError;
 use super::errors::BootloaderSubsystemError;
 
+#[cfg(feature = "dev-frame-vm")]
+const FRAME_NEW_ACCOUNT_STATE_GAS: u64 = 183_600;
+
+#[cfg(feature = "dev-frame-vm")]
+fn frame_creates_account<S: EthereumLikeTypes>(
+    call: &ExternalCallRequest<'_, S>,
+    target: &CalleeAccountProperties<'_>,
+) -> bool {
+    let creates = call.modifier == CallModifier::Constructor
+        || (call.modifier == CallModifier::NoModifier && !call.nominal_token_value.is_zero());
+    creates
+        && target.nonce == 0
+        && target.unpadded_code_len == 0
+        && target.nominal_token_balance.is_zero()
+}
+
 /// Main execution loop.
 /// Expects the caller to start and close the entry frame.
 pub fn run_till_completion<'a, S: EthereumLikeTypes>(
@@ -276,27 +292,33 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
         let rollback_handle = self.system.start_global_frame()?;
 
         #[cfg(feature = "dev-frame-vm")]
-        if external_call_launch_params.external_call.modifier == CallModifier::Constructor {
-            let target = &external_call_launch_params
-                .environment_parameters
-                .callee_account_properties;
-            if let Some(ctx) = self.system.frame_transaction.as_mut() {
-                if target.nonce == 0
-                    && target.unpadded_code_len == 0
-                    && target.nominal_token_balance.is_zero()
-                {
-                    // The child journal refunds this charge if construction or code deposit fails.
-                    let Some(left) = ctx.authority.state_gas_left.checked_sub(183_600) else {
-                        self.system.finish_global_frame(Some(&rollback_handle))?;
-                        return Ok((
-                            external_call_launch_params
-                                .external_call
-                                .available_resources,
-                            CallResult::PreparationStepFailed,
-                        ));
-                    };
-                    ctx.authority.state_gas_left = left;
-                }
+        if let Some(ctx) = self.system.frame_transaction.as_mut() {
+            if frame_creates_account(
+                &external_call_launch_params.external_call,
+                &external_call_launch_params
+                    .environment_parameters
+                    .callee_account_properties,
+            ) {
+                // The transfer and the new account are in the same child journal.
+                // A failed child returns the entire state charge to this frame.
+                let Some(left) = ctx
+                    .authority
+                    .state_gas_left
+                    .checked_sub(FRAME_NEW_ACCOUNT_STATE_GAS)
+                else {
+                    self.system.finish_global_frame(Some(&rollback_handle))?;
+                    external_call_launch_params
+                        .external_call
+                        .available_resources
+                        .exhaust_ergs();
+                    return Ok((
+                        external_call_launch_params
+                            .external_call
+                            .available_resources,
+                        CallResult::PreparationStepFailed,
+                    ));
+                };
+                ctx.authority.state_gas_left = left;
             }
         }
 
@@ -389,7 +411,35 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
                     &call_request.nominal_token_value,
                 )
             }) {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                #[cfg(feature = "dev-frame-vm")]
+                if self.system.frame_transaction.is_some() && call_request.caller != target {
+                    // EIP-7708 records successful transfers before the recipient's logs. The
+                    // call journal drops this log if recipient execution later reverts.
+                    use zk_ee::utils::Bytes32;
+                    let account_topic = |address: &B160| {
+                        let mut bytes = [0u8; 32];
+                        bytes[12..].copy_from_slice(&address.to_be_bytes::<20>());
+                        Bytes32::from_array(bytes)
+                    };
+                    let mut topics = arrayvec::ArrayVec::new();
+                    topics.push(Bytes32::from_array([
+                        0xdd, 0xf2, 0x52, 0xad, 0x1b, 0xe2, 0xc8, 0x9b, 0x69, 0xc2, 0xb0, 0x68,
+                        0xfc, 0x37, 0x8d, 0xaa, 0x95, 0x2b, 0xa7, 0xf1, 0x63, 0xc4, 0xa1, 0x16,
+                        0x28, 0xf5, 0x5a, 0x4d, 0xf5, 0x23, 0xb3, 0xef,
+                    ]));
+                    topics.push(account_topic(&call_request.caller));
+                    topics.push(account_topic(&target));
+                    self.system.io.emit_event(
+                        ExecutionEnvironmentType::NoEE,
+                        &mut call_request.available_resources,
+                        &B160::from_limbs([u64::MAX - 1, u64::MAX, u32::MAX as u64]),
+                        &topics,
+                        &call_request.nominal_token_value.to_be_bytes::<32>(),
+                    )?;
+                }
+                Ok(true)
+            }
             Err(e) => {
                 match e {
                     SubsystemError::LeafUsage(_interface_error) => {
@@ -688,7 +738,25 @@ where
         Err(SystemError::LeafDefect(e)) => return Err(e.into()),
     };
 
+    #[cfg(feature = "dev-frame-vm")]
+    let frame_pricing = system.frame_transaction.is_some();
+    #[cfg(not(feature = "dev-frame-vm"))]
+    let frame_pricing = false;
     let resources_for_callee_frame = if !IS_ENTRY_FRAME {
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(ctx) = &system.frame_transaction {
+            // CALL must detect an insufficient state budget in its caller, before the
+            // depth or balance failure that would otherwise just return zero.
+            if call_request.modifier == CallModifier::NoModifier
+                && frame_creates_account(&call_request, &callee_account_properties)
+                && ctx.authority.state_gas_left < FRAME_NEW_ACCOUNT_STATE_GAS
+            {
+                resources_in_caller_frame.exhaust_ergs();
+                return Ok(CallPreparationResult::OutOfErgs {
+                    resources_in_caller_frame,
+                });
+            }
+        }
         // now we should ask current EE to calculate resources for the callee frame
         let mut callee_resources =
             match SupportedEEVMState::<S>::calculate_resources_passed_in_external_call(
@@ -696,6 +764,7 @@ where
                 &mut resources_in_caller_frame,
                 &call_request,
                 &callee_account_properties,
+                frame_pricing,
             ) {
                 Ok(x) => x,
                 Err(x) => {

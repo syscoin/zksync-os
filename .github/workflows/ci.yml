@@ -40,7 +40,7 @@ jobs:
 
     canonical_frame_guest:
         name: Private frame guest replay
-        if: github.repository == 'syscoin/zksync-os' && github.head_ref == 'syscoin/v33-eip8141-block-entry'
+        if: github.repository == 'syscoin/zksync-os' && (github.head_ref == 'syscoin/v33-eip8141-block-entry' || github.head_ref == 'syscoin/v33-eip8141-value-transfer')
         needs: frame_conformance
         runs-on: ubuntu-latest
         timeout-minutes: 90
@@ -53,10 +53,10 @@ jobs:
             - name: Record exact private guest identities
               working-directory: zksync_os/dist/canonical_frame_private
               run: sha256sum app.bin app.text app.elf manifest.toml | tee SHA256SUMS
-            - name: Replay both signed private transactions with the checked guest
+            - name: Replay signed private transactions with the checked guest
               env:
                   ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_private
-              run: cargo test --release --locked -p zksync_os_api --features dev-frame-vm --test canonical_frame_blocks -- --nocapture
+              run: cargo test --release --locked -p zksync_os_api --features dev-frame-vm --test canonical_frame_blocks -- --nocapture --test-threads=1
 
             - uses: actions/upload-artifact@v4
               if: ${{ !cancelled() && hashFiles('zksync_os/dist/canonical_frame_private/SHA256SUMS') != '' }}

@@ -314,16 +314,16 @@ fn run() {
     // Even an empty copy cannot read a PROOF frame. Current/future status is not observable.
     assert!(prefix(15, vec![proof(0x42)], vec![(15, 3)], 0).is_none());
     assert!(prefix(16, vec![proof(0x42)], vec![(16, 3)], 0).is_none());
-    let mut sequence = |before_payer: bool, body: &[(u8, u8, u8, u64, &[u8])]| {
+    let mut sequence = |before_payer: bool, values: &[u64], body: &[(u8, u8, u8, u64, &[u8])]| {
         let mut frames = vec![];
         let paying = frame(1, 3, &addr(18), 30_000, &[]);
-        for &(mode, flags, index, state, data) in body {
+        for (i, &(mode, flags, index, state, data)) in body.iter().enumerate() {
             frames.push(list(&[
                 encode(mode),
                 encode(flags),
                 encode(addr(index).as_slice()),
                 list(&[encode(100_000u64), encode(state)]),
-                encode(0u8),
+                encode(values.get(i).copied().unwrap_or(0u64)),
                 encode(data),
             ]));
         }
@@ -372,6 +372,7 @@ fn run() {
     };
     let finished = sequence(
         false,
+        &[],
         &[
             (2, 0, 18, 195_840, &[1]),
             (2, 0, 20, 0, &[]),
@@ -389,7 +390,11 @@ fn run() {
     );
     assert_eq!(finished.frames.results[1].state, 195_840);
     assert_eq!(finished.settlement.state_gas, 195_840);
-    let shortage = sequence(false, &[(2, 0, 18, 195_839, &[1]), (2, 0, 18, 0, &[2])]);
+    let shortage = sequence(
+        false,
+        &[],
+        &[(2, 0, 18, 195_839, &[1]), (2, 0, 18, 0, &[2])],
+    );
     assert_eq!(
         shortage
             .frames
@@ -405,6 +410,7 @@ fn run() {
     one[31] = 1;
     let unroll = sequence(
         false,
+        &[],
         &[
             (2, 0, 19, 97_920, &one),
             (2, 4, 19, 0, &[]),
@@ -433,20 +439,28 @@ fn run() {
         [0, 1, 0, 0, 0, 0, 0]
     );
     assert_eq!(unroll.frames.results[1].state, 97_920);
-    let clear = sequence(false, &[(2, 0, 19, 97_920, &one), (2, 0, 19, 0, &[])]);
+    let clear = sequence(false, &[], &[(2, 0, 19, 97_920, &one), (2, 0, 19, 0, &[])]);
     assert_eq!(clear.frames.results[1].state, 0);
     assert_eq!(clear.frames.results[2].state, 0);
     assert_eq!(clear.settlement.state_gas, 0);
     // 183600 for the newly created account and 1530 for its one runtime byte.
-    let deployed = sequence(true, &[(0, 0, 22, 185_130, &[])]);
+    let deployed = sequence(true, &[], &[(0, 0, 22, 185_130, &[])]);
     assert_eq!(deployed.frames.results[0].status, Success);
     assert_eq!(deployed.frames.results[0].state, 185_130);
     assert_eq!(deployed.frames.results[0].logs, 1);
-    let failed = sequence(true, &[(0, 0, 22, 185_129, &[])]);
+    let failed = sequence(true, &[], &[(0, 0, 22, 185_129, &[])]);
     assert_eq!(failed.frames.results[0].status, Failed);
     assert_eq!(failed.frames.results[0].state, 0);
     assert_eq!(failed.frames.results[0].logs, 0);
     assert_eq!(failed.frames.results[1].status, Success);
+    for (value, state_limit, gas) in [(1u64, 183_599u64, 100_000), (2_000_000_000, 0, 3_000)] {
+        let payment = sequence(false, &[value], &[(2, 0, 33, state_limit, &[])]);
+        let frame = &payment.frames.results[1];
+        assert_eq!(
+            (frame.status, frame.execution, frame.state, frame.logs),
+            (Failed, gas, 0, 0)
+        );
+    }
     let mut verify_native = |raw: &[u8], expected: bool| {
         let tx = FrameTransaction::decode(raw).unwrap();
         let envelope = tx.validate_static().unwrap();

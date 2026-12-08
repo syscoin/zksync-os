@@ -33,11 +33,11 @@ where
     ) -> Result<Option<RehearsedExecution>, BootloaderSubsystemError> {
         let start = reservation.paying_frame + 1;
         let tx = envelope.transaction();
-        if tx.frames().skip(start).any(|f| {
-            !matches!(f.mode, FrameMode::Default | FrameMode::Sender)
-                || f.value != U256::ZERO
-                || f.flags & 3 != 0
-        }) {
+        if tx
+            .frames()
+            .skip(start)
+            .any(|f| !matches!(f.mode, FrameMode::Default | FrameMode::Sender) || f.flags & 3 != 0)
+        {
             return Ok(None);
         }
         let ctx = system.frame_transaction.as_ref().unwrap();
@@ -230,9 +230,9 @@ where
                 )) => return Ok(Some(false)),
                 Err(e) => return Err(e.into()),
             };
-            if code.ee_version.0 != ExecutionEnvironmentType::EVM_EE_BYTE
-                || code.unpadded_code_len.0 == 0
-                || code.is_delegated.0
+            if code.is_delegated.0
+                || (code.unpadded_code_len.0 != 0
+                    && code.ee_version.0 != ExecutionEnvironmentType::EVM_EE_BYTE)
             {
                 return Ok(None);
             }
@@ -244,7 +244,7 @@ where
                 &caller,
                 &target,
                 core::mem::take(&mut budget),
-                &U256::ZERO,
+                &f.value,
                 false,
                 CallModifier::NoModifier,
                 tracer,
