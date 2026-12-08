@@ -10008,6 +10008,7 @@ dependencies = [
  "basic_bootloader",
  "basic_system",
  "bincode 1.3.3",
+ "dev-shrincs",
  "evm_interpreter",
  "forward_system",
  "ruint",

@@ -43,6 +43,40 @@ fn put(tree: &mut InMemoryTree<false>, key: Bytes32, value: Bytes32) {
 }
 
 #[test]
+fn both_pali_signatures_match_the_independent_full_hash_verifier() {
+    let reference: Value =
+        serde_json::from_str(include_str!("fixtures/eels-pali-private-frame-blocks.json")).unwrap();
+    for (v, length) in reference["transactions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip([548, 5777])
+    {
+        let raw = hex::decode(v["raw"].as_str().unwrap()).unwrap();
+        let tx = FrameTransaction::decode(&raw).unwrap();
+        let frame = tx.frames().next().unwrap();
+        let (claim, witness) = frame.proof().unwrap();
+        assert_eq!(&claim[32..], &[0; 32]);
+        let mut digest = tx.signature_hash();
+        let (pk, signature) = witness.split_first_chunk::<48>().unwrap();
+        assert_eq!(signature.len(), length);
+        let check = |msg: &[u8], sig: &[u8], key: &[u8; 48], expected| {
+            assert_eq!(dev_shrincs::verify(msg, sig, b"", key), expected);
+            assert_eq!(dev_shrincs::fixed::verify(msg, sig, key), expected);
+        };
+        check(&digest, signature, pk, true);
+        let mut wrong_seed = *pk;
+        wrong_seed[0] ^= 1;
+        check(&digest, signature, &wrong_seed, false);
+        let mut wrong_sig = signature.to_vec();
+        wrong_sig[length - 1] ^= 1;
+        check(&digest, &wrong_sig, pk, false);
+        digest[0] ^= 1;
+        check(&digest, signature, pk, false);
+    }
+}
+
+#[test]
 fn two_pali_spends_match_reference_receipts_and_state_in_the_ordinary_block_loop() {
     check_on_dedicated_stack(include_str!("fixtures/eels-pali-private-frame-blocks.json"));
 }
@@ -250,9 +284,25 @@ fn run(reference: &str) {
                 assert_eq!(pi.state_before, parent);
             }
             state_after = Some(pi.state_after);
-            let run = zksync_os_runner::Runner::new(dist.into())
-                .with_cycles(500_000_000)
-                .run(&generated.prover_input);
+            let replay = |dist: std::ffi::OsString| {
+                let start = std::time::Instant::now();
+                let run = zksync_os_runner::Runner::new(dist.into())
+                    .with_cycles(500_000_000)
+                    .run(&generated.prover_input);
+                (run, start.elapsed())
+            };
+            let (run, elapsed) = replay(dist);
+            if let Some(baseline) = std::env::var_os("ZKOS_BASELINE_FRAME_GUEST") {
+                let (prior, baseline_elapsed) = replay(baseline);
+                assert_eq!(prior.output, run.output);
+                let before = prior.block_effective.unwrap();
+                let after = run.block_effective.unwrap();
+                eprintln!("SHRINCS fixture={} signature_bytes={} baseline_cycles={before} candidate_cycles={after} baseline_replay_ms={} candidate_replay_ms={}", v["id"], witness.len()-48, baseline_elapsed.as_millis(), elapsed.as_millis());
+                assert!(
+                    after < before,
+                    "the cached guest must use fewer RISC-V cycles"
+                );
+            }
             let registers: Vec<_> = run.output.into_iter().flat_map(u32::to_le_bytes).collect();
             assert_eq!(registers, pi.hash());
             eprintln!(
