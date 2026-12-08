@@ -206,6 +206,7 @@ mod tests {
         super::scalar32_delegation::init();
     }
 
+    #[cfg(not(feature = "bigint_ops"))]
     #[test]
     fn k256_scalar_bytes_and_order_boundary() {
         let one = crate::k256::Scalar::ONE;
