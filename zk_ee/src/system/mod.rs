@@ -11,6 +11,8 @@ pub mod call_modifiers;
 pub mod constants;
 pub mod errors;
 mod execution_environment;
+#[cfg(feature = "dev-frame-vm")]
+pub mod frame_context;
 mod io;
 pub mod logger;
 pub mod metadata;
@@ -83,12 +85,17 @@ pub trait SystemTypes {
 pub trait EthereumLikeTypes: SystemTypes<IOTypes = EthereumIOTypesConfig> {}
 
 pub struct System<S: SystemTypes> {
+    #[cfg(feature = "dev-frame-vm")]
+    pub frame_transaction:
+        Option<alloc::boxed::Box<frame_context::FrameContext<S::Allocator>, S::Allocator>>,
     pub io: S::IO,
     pub metadata: S::Metadata,
     allocator: S::Allocator,
 }
 
 pub struct SystemFrameSnapshot<S: SystemTypes> {
+    #[cfg(feature = "dev-frame-vm")]
+    frame_authority: Option<frame_context::FrameAuthority>,
     io: <S::IO as IOSubsystem>::StateSnapshot,
 }
 
@@ -265,7 +272,11 @@ where
         let _ = logger.write_fmt(format_args!("Start global frame\n"));
         let io = self.io.start_io_frame()?;
 
-        Ok(SystemFrameSnapshot { io })
+        Ok(SystemFrameSnapshot {
+            io,
+            #[cfg(feature = "dev-frame-vm")]
+            frame_authority: self.frame_transaction.as_ref().map(|ctx| ctx.authority),
+        })
     }
 
     /// Finishes a global frame, reverts I/O writes in case of revert.
@@ -283,6 +294,13 @@ where
 
         // revert IO if needed, and copy memory
         self.io.finish_io_frame(rollback_handle.map(|x| &x.io))?;
+        #[cfg(feature = "dev-frame-vm")]
+        if let (Some(ctx), Some(authority)) = (
+            self.frame_transaction.as_mut(),
+            rollback_handle.and_then(|h| h.frame_authority),
+        ) {
+            ctx.authority = authority;
+        }
 
         Ok(())
     }
@@ -299,6 +317,8 @@ where
         let io = S::IO::init_from_oracle(oracle)?;
 
         let system = Self {
+            #[cfg(feature = "dev-frame-vm")]
+            frame_transaction: None,
             io,
             metadata,
             allocator: S::Allocator::default(),

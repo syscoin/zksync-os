@@ -53,7 +53,7 @@ where
         )
     }
 
-    fn run_single_interaction_as<'a>(
+    pub(super) fn run_single_interaction_as<'a>(
         system: &mut System<S>,
         system_functions: &mut HooksStorage<S, S::Allocator>,
         memories: RunnerMemoryBuffers<'a>,

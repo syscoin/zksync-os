@@ -19,7 +19,7 @@ use forward_system::{
     },
     system::system_types::ForwardRunningSystem,
 };
-use ruint::aliases::B160;
+use ruint::aliases::{B160, U256};
 use zk_ee::{
     common_structs::{derive_flat_storage_key, system_hooks::HooksStorage},
     reference_implementations::{BaseResources, DecreasingNative},
@@ -119,10 +119,23 @@ fn run() {
             0x5f, 0x5f, 0x5f, 0x5f, 0x5f, 0x60, 4, 0x61, 0xff, 0xff, 0xf1, 0,
         ],
         delegation,
+        // Prefix fixture: a witness byte 0x42 at offset 64 is accepted.
+        vec![
+            0x60, 0x40, 0x35, 0x60, 0xf8, 0x1c, 0x60, 0x42, 0x14, 0x60, 0x0f, 0x57, 0x5f, 0x5f,
+            0xfd, 0x5b, 0x00,
+        ],
+        claim_account(&addr(9), false),
+        claim_account(&addr(9), true),
+        vec![0x60, 1, 0x5f, 0x55, 0x60, 3, 0x5f, 0x5f, 0xaa],
+        vec![0x60, 1, 0x5f, 0x5f, 0xaa],
+        vec![0x60, 2, 0x5f, 0x5f, 0xaa],
+        vec![0x5f, 0x5f, 0x5f, 0x5f, 0xb2, 0x60, 3, 0x5f, 0x5f, 0xaa],
+        vec![0x60, 5, 0x60, 1, 0xb3, 0x60, 3, 0x5f, 0x5f, 0xaa],
     ];
     for (i, program) in programs.iter().enumerate() {
         let address = B160::from_be_bytes(addr(i as u8));
         let mut props = AccountProperties::default();
+        props.balance = U256::from(1_000_000_000u64);
         let code = set_properties_code(&mut props, program);
         preimages.inner.insert(props.bytecode_hash, code);
         let key = derive_flat_storage_key(
@@ -138,7 +151,12 @@ fn run() {
     let metadata = ZkMetadata {
         block_level: block.clone(),
         tx_level: Default::default(),
-        chain_config: Default::default(),
+        chain_config: zk_ee::system::metadata::chain_config::ChainConfig::new(
+            31_337,
+            false,
+            1 << 24,
+        )
+        .unwrap(),
         _marker: Default::default(),
     };
     let oracle = make_oracle_for_proofs_and_dumps(
@@ -208,4 +226,101 @@ fn run() {
     identity[19] = 4;
     check(&identity, 50_000, false, false);
     check(&addr(0), 50_000, false, true);
+    let mut prefix = |owner: u8, proofs: Vec<Vec<u8>>, verifies: Vec<(u8, u8)>, nonce: u64| {
+        let mut frames = proofs;
+        for (target, scope) in verifies {
+            frames.push(frame(1, scope, &addr(target), 20_000, &[]));
+        }
+        let mut raw = vec![6];
+        raw.extend(list(&[
+            encode(31_337u64),
+            list(&[]),
+            encode(nonce),
+            encode(addr(owner).as_slice()),
+            list(&frames),
+            list(&[encode(1_000_000_000u64), encode(1u64)]),
+            list(&[]),
+        ]));
+        let tx = FrameTransaction::decode(&raw).unwrap();
+        let checked = tx.validate_static().unwrap();
+        let mut resources = <BaseResources<DecreasingNative> as Resource>::FORMAL_INFINITE;
+        let observed = BasicBootloader::<
+            ForwardRunningSystem,
+            ZkTransactionFlowOnlyEOA<ForwardRunningSystem>,
+        >::rehearse_contract_prefix(
+            &mut system,
+            &mut hooks,
+            memory.reborrow(),
+            &checked,
+            &mut resources,
+            &mut NopTracer::default(),
+            &mut NopTxValidator,
+        )
+        .unwrap();
+        assert!(system.frame_transaction.is_none());
+        use zk_ee::system::IOSubsystem;
+        let original_nonce = system
+            .io
+            .read_nonce(
+                zk_ee::execution_environment_type::ExecutionEnvironmentType::NoEE,
+                &mut resources,
+                &B160::from_be_bytes(addr(owner)),
+            )
+            .unwrap();
+        assert_eq!(original_nonce, 0);
+        observed
+    };
+    let proof = |byte: u8| {
+        let mut data = vec![0; 65];
+        data[31] = 1;
+        data[63] = 2;
+        data[64] = byte;
+        frame(3, 0, &addr(9), 20_000, &data)
+    };
+    let valid = prefix(10, vec![proof(0x42)], vec![(10, 3)], 0).unwrap();
+    assert_eq!(valid.payer, B160::from_be_bytes(addr(10)));
+    assert_eq!(valid.next_nonce, 1);
+    assert!(valid.reserved > U256::ZERO);
+    assert_eq!(
+        valid.balance_after_reservation + valid.reserved,
+        U256::from(1_000_000_000u64)
+    );
+    assert!(prefix(10, vec![proof(0x41)], vec![(10, 3)], 0).is_none());
+    assert!(prefix(10, vec![], vec![(10, 3)], 0).is_none());
+    assert!(prefix(11, vec![proof(0x42)], vec![(11, 3)], 0).is_none());
+    assert!(prefix(10, vec![proof(0x42)], vec![(10, 3)], 1).is_none());
+    assert!(prefix(12, vec![proof(0x42)], vec![(12, 3)], 0).is_none());
+    // No payer can approve before the sender. A second execution approval invalidates VERIFY.
+    assert!(prefix(14, vec![], vec![(13, 1), (14, 2)], 0).is_none());
+    assert!(prefix(14, vec![], vec![(14, 2), (14, 2), (13, 1)], 0).is_none());
+    let sponsored = prefix(14, vec![], vec![(14, 2), (13, 1)], 0).unwrap();
+    assert_eq!(sponsored.payer, B160::from_be_bytes(addr(13)));
+    assert_eq!(sponsored.next_nonce, 1);
+    // Even an empty copy cannot read a PROOF frame. Current/future status is not observable.
+    assert!(prefix(15, vec![proof(0x42)], vec![(15, 3)], 0).is_none());
+    assert!(prefix(16, vec![proof(0x42)], vec![(16, 3)], 0).is_none());
+}
+
+fn frame(mode: u8, flags: u8, target: &[u8; 20], gas: u64, data: &[u8]) -> Vec<u8> {
+    list(&[
+        encode(mode),
+        encode(flags),
+        encode(target.as_slice()),
+        list(&[encode(gas), encode(0u8)]),
+        encode(0u8),
+        encode(data),
+    ])
+}
+
+fn claim_account(verifier: &[u8; 20], high_bits: bool) -> Vec<u8> {
+    let mut code = vec![0x60, 2, 0x60, 1, 0x7f];
+    let mut target = [0u8; 32];
+    target[0] = u8::from(high_bits);
+    target[12..].copy_from_slice(verifier);
+    code.extend(target);
+    code.extend([0xb4, 0x60, 0, 0x57, 0x5f, 0x5f, 0xfd]);
+    let valid = code.len();
+    code[valid - 5] = valid as u8;
+    code.extend([0x5b, 0x60, 3, 0x5f, 0x5f, 0xaa]);
+    code
 }
