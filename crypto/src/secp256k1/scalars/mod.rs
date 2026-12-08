@@ -204,6 +204,21 @@ mod tests {
     use proptest::{prop_assert, prop_assert_eq, proptest};
 
     #[test]
+    fn k256_scalar_bytes_and_order_boundary() {
+        let one = crate::k256::Scalar::ONE;
+        let last = -one;
+        for value in [crate::k256::Scalar::ZERO, one, last] {
+            let inner = super::ScalarInner::from_k256_scalar(value);
+            assert_eq!(inner.to_be_bytes().as_slice(), value.to_bytes().as_slice());
+        }
+        let mut sum = super::ScalarInner::from_k256_scalar(last);
+        sum.add_in_place(&super::ScalarInner::from_k256_scalar(one));
+        assert_eq!(sum.to_be_bytes(), [0; 32]);
+        sum.negate_in_place();
+        assert_eq!(sum.to_be_bytes(), [0; 32]);
+    }
+
+    #[test]
     fn test_zero() {
         assert_eq!(Scalar::ZERO, Scalar::ORDER);
         assert!(Scalar::ZERO.is_zero());
