@@ -132,6 +132,14 @@ fn run() {
         vec![0x5f, 0x5f, 0x5f, 0x5f, 0xb2, 0x60, 3, 0x5f, 0x5f, 0xaa],
         vec![0x60, 5, 0x60, 1, 0xb3, 0x60, 3, 0x5f, 0x5f, 0xaa],
         vec![0x00],
+        rotation_account(),
+        // Store the ABI word in slot zero, and emit an empty LOG0.
+        vec![0x5f, 0x35, 0x5f, 0x55, 0x5f, 0x5f, 0xa0, 0x00],
+        vec![0x5f, 0x5f, 0xfd],
+        // Fail if transient zero was already written by a prior top-level frame.
+        vec![
+            0x5f, 0x5c, 0x15, 0x60, 9, 0x57, 0x5f, 0x5f, 0xfd, 0x5b, 0x60, 1, 0x5f, 0x5d, 0x00,
+        ],
     ];
     for (i, program) in programs.iter().enumerate() {
         let address = B160::from_be_bytes(addr(i as u8));
@@ -301,6 +309,117 @@ fn run() {
     // Even an empty copy cannot read a PROOF frame. Current/future status is not observable.
     assert!(prefix(15, vec![proof(0x42)], vec![(15, 3)], 0).is_none());
     assert!(prefix(16, vec![proof(0x42)], vec![(16, 3)], 0).is_none());
+    let mut sequence = |body: &[(u8, u8, u8, u64, &[u8])]| {
+        let mut frames = vec![frame(1, 3, &addr(18), 30_000, &[])];
+        for &(mode, flags, index, state, data) in body {
+            frames.push(list(&[
+                encode(mode),
+                encode(flags),
+                encode(addr(index).as_slice()),
+                list(&[encode(100_000u64), encode(state)]),
+                encode(0u8),
+                encode(data),
+            ]));
+        }
+        let mut raw = vec![6];
+        raw.extend(list(&[
+            encode(31337u64),
+            list(&[]),
+            encode(0u8),
+            encode(addr(18).as_slice()),
+            list(&frames),
+            list(&[encode(1_000_000_000u64), encode(1u64)]),
+            list(&[]),
+        ]));
+        let tx = FrameTransaction::decode(&raw).unwrap();
+        let envelope = tx.validate_static().unwrap();
+        let mut resources = <BaseResources<DecreasingNative> as Resource>::FORMAL_INFINITE;
+        let result = BasicBootloader::<
+            ForwardRunningSystem,
+            ZkTransactionFlowOnlyEOA<ForwardRunningSystem>,
+        >::rehearse_contract_execution(
+            &mut system,
+            &mut hooks,
+            memory.reborrow(),
+            &envelope,
+            &mut resources,
+            &mut NopTracer::default(),
+            &mut NopTxValidator,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            result.payer_balance_after_settlement
+                + result.settlement.base_fee_paid
+                + result.settlement.tip,
+            U256::from(1_000_000_000u64)
+        );
+        result
+    };
+    use basic_bootloader::bootloader::block_flow::zk::receipt::frame::Status::{
+        Failed, Skipped, Success,
+    };
+    let finished = sequence(&[
+        (2, 0, 18, 195_840, &[1]),
+        (2, 0, 20, 0, &[]),
+        (2, 0, 18, 0, &[2]),
+    ]);
+    assert_eq!(
+        finished
+            .frames
+            .results
+            .iter()
+            .map(|r| r.status)
+            .collect::<Vec<_>>(),
+        [Success, Success, Failed, Success]
+    );
+    assert_eq!(finished.frames.results[1].state, 195_840);
+    assert_eq!(finished.settlement.state_gas, 195_840);
+    let shortage = sequence(&[(2, 0, 18, 195_839, &[1]), (2, 0, 18, 0, &[2])]);
+    assert_eq!(
+        shortage
+            .frames
+            .results
+            .iter()
+            .map(|r| r.status)
+            .collect::<Vec<_>>(),
+        [Success, Failed, Failed]
+    );
+    assert_eq!(shortage.settlement.state_gas, 0);
+    assert_eq!(shortage.frames.results[1].execution, 100_000);
+    let mut one = [0; 32];
+    one[31] = 1;
+    let unroll = sequence(&[
+        (2, 0, 19, 97_920, &one),
+        (2, 4, 19, 0, &[]),
+        (2, 4, 20, 0, &[]),
+        (2, 0, 19, 0, &[]),
+        (2, 0, 21, 0, &[]),
+        (2, 0, 21, 0, &[]),
+    ]);
+    assert_eq!(
+        unroll
+            .frames
+            .results
+            .iter()
+            .map(|r| r.status)
+            .collect::<Vec<_>>(),
+        [Success, Success, Success, Failed, Skipped, Success, Success]
+    );
+    assert_eq!(
+        unroll
+            .frames
+            .results
+            .iter()
+            .map(|r| r.logs)
+            .collect::<Vec<_>>(),
+        [0, 1, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(unroll.frames.results[1].state, 97_920);
+    let clear = sequence(&[(2, 0, 19, 97_920, &one), (2, 0, 19, 0, &[])]);
+    assert_eq!(clear.frames.results[1].state, 0);
+    assert_eq!(clear.frames.results[2].state, 0);
+    assert_eq!(clear.settlement.state_gas, 0);
     check_frame_storage(&mut system);
 }
 
@@ -370,4 +489,22 @@ fn check_frame_storage(system: &mut System<ForwardRunningSystem>) {
     assert_eq!(write(system, value), (100, SlotChange::None));
     assert_eq!(system.io.get_refund_counter().ergs().0, 10_000 * 256);
     system.finish_valid_tx().unwrap();
+}
+
+fn rotation_account() -> Vec<u8> {
+    // VERIFY approves. SENDER selector 1 changes two storage slots; selector 2 checks both.
+    let mut code = vec![
+        0x36, 0x15, 0x60, 0, 0x57, 0x5f, 0x35, 0x60, 0xf8, 0x1c, 0x60, 2, 0x14, 0x60, 0, 0x57,
+    ];
+    code.extend([0x60, 1, 0x5f, 0x55, 0x60, 1, 0x60, 1, 0x55, 0]);
+    code[14] = code.len() as u8;
+    code.extend([
+        0x5b, 0x5f, 0x54, 0x60, 1, 0x54, 0x16, 0x60, 0, 0x57, 0x5f, 0x5f, 0xfd,
+    ]);
+    let end = code.len();
+    code[end - 5] = end as u8;
+    code.extend([0x5b, 0]);
+    code[3] = code.len() as u8;
+    code.extend([0x5b, 0x60, 3, 0x5f, 0x5f, 0xaa]);
+    code
 }

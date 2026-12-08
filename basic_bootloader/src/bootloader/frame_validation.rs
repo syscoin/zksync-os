@@ -1,9 +1,11 @@
 //! Rehearses the contract-defined validation prefix inside a disposable system journal.
+mod body;
 use super::*;
 use crate::bootloader::transaction::rlp_encoded::frame_wire::{
     constraints::ValidatedFrames, FrameMode,
 };
 use alloc::vec::Vec;
+pub use body::RehearsedExecution;
 use zk_ee::system::frame_context::{FrameAuthority, FrameContext, FrameInput, FrameReceipt};
 use zk_ee::system::{AccountDataRequest, CallModifier, Ergs, IOSubsystem, Resource, Resources};
 use zk_ee::types_config::TryIntoLowAddress;
@@ -26,12 +28,47 @@ where
     pub fn rehearse_contract_prefix(
         system: &mut System<S>,
         hooks: &mut HooksStorage<S, S::Allocator>,
-        mut memories: RunnerMemoryBuffers<'_>,
+        memories: RunnerMemoryBuffers<'_>,
         envelope: &ValidatedFrames<'_, '_>,
         resources: &mut S::Resources,
         tracer: &mut impl Tracer<S>,
         validator: &mut impl TxValidator<S>,
     ) -> Result<Option<VerifiedFeeReservation>, BootloaderSubsystemError> {
+        Ok(Self::run_contract_frames::<false>(
+            system, hooks, memories, envelope, resources, tracer, validator,
+        )?
+        .map(|(reservation, _)| reservation))
+    }
+
+    /// Execute a contract-authenticated zero-value sequence inside a disposable journal.
+    /// The result contains the actual post-refund frame receipts and balance observations.
+    pub fn rehearse_contract_execution(
+        system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
+        memories: RunnerMemoryBuffers<'_>,
+        envelope: &ValidatedFrames<'_, '_>,
+        resources: &mut S::Resources,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+    ) -> Result<Option<RehearsedExecution>, BootloaderSubsystemError> {
+        Ok(Self::run_contract_frames::<true>(
+            system, hooks, memories, envelope, resources, tracer, validator,
+        )?
+        .and_then(|(_, execution)| execution))
+    }
+
+    fn run_contract_frames<const COMPLETE: bool>(
+        system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
+        mut memories: RunnerMemoryBuffers<'_>,
+        envelope: &ValidatedFrames<'_, '_>,
+        resources: &mut S::Resources,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+    ) -> Result<
+        Option<(VerifiedFeeReservation, Option<RehearsedExecution>)>,
+        BootloaderSubsystemError,
+    > {
         let tx = envelope.transaction();
         let h = tx.header();
         if system.frame_transaction.is_some()
@@ -75,8 +112,7 @@ where
             authority: FrameAuthority::default(),
             storage: zk_ee::system::frame_context::FrameStorage::new(alloc.clone()),
         };
-        // Install the transaction context before its I/O snapshots so nested calls
-        // restore the approval bits at the same boundary as balances and nonces.
+        // The enclosing trial discards the entire temporary context and all state changes.
         let journal = system.start_global_frame()?;
         system.frame_transaction = Some(Box::new_in(ctx, alloc));
         let result = (|| {
@@ -108,6 +144,9 @@ where
                 }
             }
             for (index, frame) in tx.frames().enumerate() {
+                if !system.io.select_frame_transient_scope(Some(index as u8)) {
+                    return Ok(None);
+                }
                 let ctx = system.frame_transaction.as_mut().unwrap();
                 ctx.current = index;
                 ctx.authority.state_gas_left = frame.state_limit;
@@ -227,17 +266,37 @@ where
                             .io
                             .read_nonce(ExecutionEnvironmentType::NoEE, r, &sender)
                     })?;
-                    return Ok(Some(VerifiedFeeReservation {
+                    let reservation = VerifiedFeeReservation {
                         payer,
                         next_nonce: nonce,
                         balance_after_reservation: balance,
                         reserved: fee.max_cost,
                         paying_frame: index,
-                    }));
+                    };
+                    let executed = if COMPLETE {
+                        let Some(trial) = Self::execute_paid_contract_body(
+                            system,
+                            hooks,
+                            memories.reborrow(),
+                            envelope,
+                            &reservation,
+                            resources,
+                            tracer,
+                            validator,
+                        )?
+                        else {
+                            return Ok(None);
+                        };
+                        Some(trial)
+                    } else {
+                        None
+                    };
+                    return Ok(Some((reservation, executed)));
                 }
             }
             Ok(None)
         })();
+        system.io.select_frame_transient_scope(None);
         system.frame_transaction = None;
         system.finish_global_frame(Some(&journal))?;
         result

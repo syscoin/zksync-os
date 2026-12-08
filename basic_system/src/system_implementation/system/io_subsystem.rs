@@ -575,6 +575,16 @@ impl<
         &mut self.oracle
     }
 
+    #[cfg(feature = "dev-frame-vm")]
+    fn select_frame_transient_scope(&mut self, frame: Option<u8>) -> bool {
+        self.transient_storage.select_frame_scope(frame);
+        true
+    }
+
+    fn current_tx_event_count(&self) -> usize {
+        self.events_storage.events_in_transaction_ref_iter().len()
+    }
+
     fn begin_next_tx(&mut self) {
         self.storage.begin_new_tx();
         self.transient_storage.begin_new_tx();

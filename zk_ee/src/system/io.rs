@@ -421,6 +421,11 @@ pub trait IOSubsystemExt: IOSubsystem {
     /// Indicate the a new transaction is being processed.
     fn begin_next_tx(&mut self);
 
+    fn select_frame_transient_scope(&mut self, _frame: Option<u8>) -> bool {
+        false
+    }
+    fn current_tx_event_count(&self) -> usize;
+
     /// Returns whether the current transaction attempted to grow a
     /// block-scoped IO cache past its safe retained-memory limit.
     fn block_scoped_cache_limit_hit_for_current_tx(&self) -> bool;
