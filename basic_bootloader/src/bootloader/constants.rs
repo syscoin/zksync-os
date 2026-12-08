@@ -276,7 +276,7 @@ const SENDER_ACCOUNT_INTRINSIC_PUBDATA: u64 = 32 /*key*/ + 1 /*account metadata*
 pub const L2_TX_INTRINSIC_PUBDATA: u64 =
     SENDER_ACCOUNT_INTRINSIC_PUBDATA + COINBASE_BALANCE_INTRINSIC_PUBDATA;
 
-#[cfg(feature = "dev-frame-block")]
+#[cfg(any(feature = "dev-frame-block", feature = "dev-frame-vm"))]
 pub const LOCAL_CLAIM_NATIVE: u64 = 100_000_000;
 #[cfg(feature = "dev-frame-block")]
 pub const LOCAL_OWNER_PUBDATA: u64 = 64;

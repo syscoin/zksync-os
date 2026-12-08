@@ -181,6 +181,15 @@ where
     ) -> Result<Option<FrameResult>, BootloaderSubsystemError> {
         let ctx = system.frame_transaction.as_ref().unwrap();
         let target = ctx.current().target;
+        if target
+            .try_into_low()
+            .and_then(|a| u16::try_from(a).ok())
+            .is_some_and(|low| {
+                matches!(low, 0x0102 | 0x81a1..=0x81a3) || hooks.find_call_hook(low).is_some()
+            })
+        {
+            return Ok(None);
+        }
         let caller = if f.mode == FrameMode::Sender {
             ctx.sender
         } else {

@@ -106,7 +106,7 @@ where
             max_cost: fee.max_cost,
             gas_price: fee.gas_price,
             blob_count: 0,
-            sig_hash: tx.signature_hash(),
+            sig_hash: Self::metered_signature_hash(tx, resources)?,
             current: 0,
             verified_claims: Vec::new_in(alloc.clone()),
             authority: FrameAuthority::default(),
@@ -154,7 +154,7 @@ where
                 let exec_used;
                 match frame.mode {
                     FrameMode::Proof => {
-                        if !Self::verify_contract_proof(
+                        if !Self::verify_frame_proof(
                             system,
                             hooks,
                             memories.reborrow(),

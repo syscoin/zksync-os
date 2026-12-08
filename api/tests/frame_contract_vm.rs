@@ -1,5 +1,8 @@
 #![cfg(feature = "dev-frame-vm")]
-use alloy::rlp::{encode, Header};
+use alloy::{
+    hex,
+    rlp::{encode, Header},
+};
 use basic_bootloader::bootloader::{
     block_flow::{PostSystemInitOp, ZKHeaderPostInitOp},
     config::BasicBootloaderForwardSimulationConfig,
@@ -420,6 +423,49 @@ fn run() {
     assert_eq!(clear.frames.results[1].state, 0);
     assert_eq!(clear.frames.results[2].state, 0);
     assert_eq!(clear.settlement.state_gas, 0);
+    let mut verify_native = |raw: &[u8], expected: bool| {
+        let tx = FrameTransaction::decode(raw).unwrap();
+        let envelope = tx.validate_static().unwrap();
+        let mut resources = <BaseResources<DecreasingNative> as Resource>::FORMAL_INFINITE;
+        let ok = BasicBootloader::<
+            ForwardRunningSystem,
+            ZkTransactionFlowOnlyEOA<ForwardRunningSystem>,
+        >::verify_frame_proof(
+            &mut system,
+            &mut hooks,
+            memory.reborrow(),
+            &envelope,
+            0,
+            &mut resources,
+            &mut NopTracer::default(),
+            &mut NopTxValidator,
+        )
+        .unwrap();
+        assert_eq!(ok, expected);
+    };
+    // Deterministic 31337 Pali proxy fixture, also executed in Ethereum's Bogota reference VM.
+    for fixture in [
+        include_str!("fixtures/pali-proxy-548.hex"),
+        include_str!("fixtures/pali-proxy-5777.hex"),
+    ] {
+        let mut raw = hex::decode(fixture.trim()).unwrap();
+        verify_native(&raw, true);
+        let witness = FrameTransaction::decode(&raw)
+            .unwrap()
+            .frames()
+            .next()
+            .unwrap()
+            .proof()
+            .unwrap()
+            .1;
+        let offset = witness.as_ptr() as usize - raw.as_ptr() as usize + witness.len() - 1;
+        raw[offset] ^= 1;
+        verify_native(&raw, false);
+    }
+    verify_native(
+        &hex::decode(include_str!("fixtures/pali-proxy-proof-gas-short.hex").trim()).unwrap(),
+        false,
+    );
     check_frame_storage(&mut system);
 }
 

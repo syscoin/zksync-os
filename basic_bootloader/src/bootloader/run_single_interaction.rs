@@ -154,6 +154,81 @@ impl<S: EthereumLikeTypes, F: BasicTransactionFlow<S>> BasicBootloader<S, F>
 where
     S::IO: IOSubsystemExt,
 {
+    pub(super) fn metered_signature_hash(
+        tx: &transaction::rlp_encoded::frame_wire::FrameTransaction<'_>,
+        resources: &mut S::Resources,
+    ) -> Result<[u8; 32], BootloaderSubsystemError> {
+        use basic_system::system_functions::keccak256::keccak256_native_cost;
+        use zk_ee::system::{Resource, Resources};
+        resources.charge(&S::Resources::from_native(keccak256_native_cost::<
+            S::Resources,
+        >(
+            tx.signing_preimage_len()
+        )))?;
+        Ok(tx.signature_hash())
+    }
+
+    /// Dispatch a signed claim without consulting account storage for the private
+    /// SHRINCS verifier. Other contracts keep the pure EVM verification path.
+    pub fn verify_frame_proof(
+        system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
+        memories: RunnerMemoryBuffers<'_>,
+        envelope: &transaction::rlp_encoded::frame_wire::constraints::ValidatedFrames<'_, '_>,
+        index: usize,
+        resources: &mut S::Resources,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+    ) -> Result<bool, BootloaderSubsystemError> {
+        use zk_ee::system::{Computational, Ergs, Resource, Resources};
+        let tx = envelope.transaction();
+        let Some(frame) = tx.frames().nth(index) else {
+            return Ok(false);
+        };
+        if B160::from_be_bytes(*frame.target.unwrap_or(tx.header().sender))
+            != B160::from_limbs([0x0102, 0, 0])
+        {
+            return Self::verify_contract_proof(
+                system, hooks, memories, envelope, index, resources, tracer, validator,
+            );
+        }
+        if system.get_chain_id() != 31_337 || tx.header().chain_id != U256::from(31_337) {
+            return Ok(false);
+        }
+        let Some((claim, witness)) = frame.proof() else {
+            return Ok(false);
+        };
+        let ergs = Ergs(frame.execution_limit * evm_interpreter::ERGS_PER_GAS);
+        resources.charge(&S::Resources::from_ergs(ergs))?;
+        // This protocol verifier is warm at frame entry and has a fixed base cost.
+        if frame.execution_limit < 100 + 250_000 {
+            return Ok(false);
+        }
+        resources.charge(&S::Resources::from_native(
+            <S::Resources as Resources>::Native::from_computational(
+                crate::bootloader::constants::LOCAL_CLAIM_NATIVE,
+            ),
+        ))?;
+        let default_digest;
+        let digest = if claim[32..] == [0; 32] {
+            default_digest = match system.frame_transaction.as_ref() {
+                Some(ctx) => ctx.sig_hash,
+                None => Self::metered_signature_hash(tx, resources)?,
+            };
+            &default_digest[..]
+        } else {
+            &claim[32..]
+        };
+        Ok(
+            system_hooks::call_hooks::dev_shrincs_claim::verify_resolved_claim(
+                &claim[..32],
+                digest,
+                witness,
+            )
+            .is_ok(),
+        )
+    }
+
     /// Evaluate a contract PROOF frame against the actual account code in the current state.
     /// Always discard the verifier's accessed-account journal, including on success.
     pub fn verify_contract_proof(
@@ -230,7 +305,11 @@ where
             let input = if claim[32..] == [0; 32] {
                 resolved = Vec::with_capacity_in(frame.data.len(), system.get_allocator());
                 resolved.extend_from_slice(frame.data);
-                resolved[32..64].copy_from_slice(&tx.signature_hash());
+                let digest = match system.frame_transaction.as_ref() {
+                    Some(ctx) => ctx.sig_hash,
+                    None => Self::metered_signature_hash(tx, tx_resources)?,
+                };
+                resolved[32..64].copy_from_slice(&digest);
                 resolved.as_slice()
             } else {
                 frame.data
