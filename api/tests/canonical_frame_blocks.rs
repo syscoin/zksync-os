@@ -288,7 +288,10 @@ fn run(reference: &str) {
             let path =
                 derive_flat_storage_key(&sender, &Bytes32::from_array(number(slot).to_be_bytes()));
             assert_eq!(
-                tree.cold_storage[&path],
+                tree.cold_storage
+                    .get(&path)
+                    .copied()
+                    .unwrap_or(Bytes32::ZERO),
                 Bytes32::from_array(number(value.as_str().unwrap()).to_be_bytes())
             );
         }

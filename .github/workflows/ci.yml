@@ -56,7 +56,7 @@ jobs:
             - name: Replay signed private transactions with the checked guest
               env:
                   ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_private
-              run: cargo test --release --locked -p zksync_os_api --features dev-frame-vm --test canonical_frame_blocks -- --nocapture
+              run: cargo test --release --locked -p zksync_os_api --features dev-frame-vm --test canonical_frame_blocks -- --nocapture --test-threads=1
 
             - uses: actions/upload-artifact@v4
               with:
