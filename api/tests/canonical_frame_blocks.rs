@@ -60,7 +60,7 @@ fn run() {
     let mut tree = InMemoryTree::<false>::empty();
     let mut pre = InMemoryPreimageSource::default();
     for (address, alloc) in reference["alloc"].as_object().unwrap() {
-        let address = B160::from_be_bytes(fixed(address));
+        let address = B160::from_be_bytes(fixed::<20>(address));
         let mut props = AccountProperties {
             nonce: number(alloc["nonce"].as_str().unwrap()).try_into().unwrap(),
             balance: number(alloc["balance"].as_str().unwrap()),
@@ -89,7 +89,7 @@ fn run() {
         profile::marker_key(),
         Bytes32::from_array(profile::CANONICAL_MARKER),
     );
-    let sender = B160::from_be_bytes(fixed(reference["sender"].as_str().unwrap()));
+    let sender = B160::from_be_bytes(fixed::<20>(reference["sender"].as_str().unwrap()));
     let from = Address::from(sender.to_be_bytes::<20>());
     let mut history = [U256::ZERO; 256];
     let mut prior = None;
