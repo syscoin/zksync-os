@@ -275,6 +275,31 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
         // Create snapshot for rollbacks
         let rollback_handle = self.system.start_global_frame()?;
 
+        #[cfg(feature = "dev-frame-vm")]
+        if external_call_launch_params.external_call.modifier == CallModifier::Constructor {
+            let target = &external_call_launch_params
+                .environment_parameters
+                .callee_account_properties;
+            if let Some(ctx) = self.system.frame_transaction.as_mut() {
+                if target.nonce == 0
+                    && target.unpadded_code_len == 0
+                    && target.nominal_token_balance.is_zero()
+                {
+                    // The child journal refunds this charge if construction or code deposit fails.
+                    let Some(left) = ctx.authority.state_gas_left.checked_sub(183_600) else {
+                        self.system.finish_global_frame(Some(&rollback_handle))?;
+                        return Ok((
+                            external_call_launch_params
+                                .external_call
+                                .available_resources,
+                            CallResult::PreparationStepFailed,
+                        ));
+                    };
+                    ctx.authority.state_gas_left = left;
+                }
+            }
+        }
+
         // Try to execute transfer if requested
         if !self.perform_transfer_if_required(
             &mut external_call_launch_params.external_call,

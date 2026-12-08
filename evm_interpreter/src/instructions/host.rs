@@ -332,8 +332,16 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         external_call_dest: &mut Option<EVMCallRequest<S>>,
         tracer: &mut impl Tracer<S>,
     ) -> InstructionResult {
+        let create_access = gas_constants::CREATE;
+        #[cfg(feature = "dev-frame-vm")]
+        let create_access = if system.frame_transaction.is_some() {
+            // New account state and runtime code are charged separately in the constructor.
+            12_000
+        } else {
+            create_access
+        };
         self.gas.spend_gas_and_native(
-            gas_constants::CREATE,
+            create_access,
             if IS_CREATE2 {
                 native_resource_constants::CREATE2_NATIVE_COST
             } else {

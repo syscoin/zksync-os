@@ -24,6 +24,7 @@ pub struct FrameReceipt {
     pub status: u8,
     pub execution: u64,
     pub state: u64,
+    pub logs: u32,
 }
 
 #[derive(Clone, Copy, Default)]

@@ -44,10 +44,15 @@ where
         for frame in &ctx.frames[..start] {
             let r = frame.status.expect("completed validation frame");
             results.push(FrameResult {
-                status: Status::Success,
+                status: match r.status {
+                    0 => Status::Failed,
+                    1 => Status::Success,
+                    2 => Status::Skipped,
+                    _ => return Err(internal_error!("invalid validation frame status").into()),
+                },
                 execution: r.execution,
                 state: r.state,
-                logs: 0,
+                logs: r.logs,
             });
         }
         let mut group: Option<(usize, SystemFrameSnapshot<S>)> = None;
@@ -110,6 +115,7 @@ where
                 status: r.status as u8,
                 execution: r.execution,
                 state: r.state,
+                logs: r.logs,
             });
             results.push(r);
         }
@@ -170,7 +176,7 @@ where
         }))
     }
 
-    fn call_body_contract(
+    pub(super) fn call_body_contract(
         system: &mut System<S>,
         hooks: &mut HooksStorage<S, S::Allocator>,
         memories: RunnerMemoryBuffers<'_>,
@@ -213,7 +219,6 @@ where
                     .with_unpadded_code_len()
                     .with_is_delegated(),
             );
-            let gas_spent = limit.0 - budget.ergs().0;
             let code = match target_code {
                 Ok(data) => data,
                 Err(zk_ee::system::errors::system::SystemError::LeafRuntime(
@@ -226,13 +231,6 @@ where
                 || code.is_delegated.0
             {
                 return Ok(None);
-            }
-            if gas_spent == evm_interpreter::gas_constants::COLD_ACCOUNT_ACCESS_COST * unit
-                && budget
-                    .charge(&S::Resources::from_ergs(Ergs(400 * unit)))
-                    .is_err()
-            {
-                return Ok(Some(false));
             }
             let outcome = Self::run_single_interaction_as(
                 system,

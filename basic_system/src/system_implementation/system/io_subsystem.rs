@@ -577,6 +577,7 @@ impl<
 
     #[cfg(feature = "dev-frame-vm")]
     fn select_frame_transient_scope(&mut self, frame: Option<u8>) -> bool {
+        self.storage.select_frame_account_pricing(frame.is_some());
         self.transient_storage.select_frame_scope(frame);
         true
     }

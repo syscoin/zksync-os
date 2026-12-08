@@ -431,6 +431,30 @@ where
         ),
         SystemError,
     > {
+        #[cfg(feature = "dev-frame-vm")]
+        if for_ee == ExecutionEnvironmentType::EVM {
+            if let Some(ctx) = self.frame_transaction.as_mut() {
+                // The interpreter already checked its code-size limit. Keep ordinary native
+                // accounting in the storage model while replacing its legacy EVM deposit price.
+                let length =
+                    u64::try_from(bytecode.len()).map_err(|_| crate::out_of_ergs_error!())?;
+                let state_gas = length
+                    .checked_mul(1_530)
+                    .ok_or_else(|| crate::out_of_ergs_error!())?;
+                let code_hash_ergs = length
+                    .div_ceil(32)
+                    .checked_mul(6 * ERGS_PER_GAS)
+                    .ok_or_else(|| crate::out_of_ergs_error!())?;
+                resources.charge(&S::Resources::from_ergs(Ergs(code_hash_ergs)))?;
+                ctx.authority.state_gas_left = ctx
+                    .authority
+                    .state_gas_left
+                    .checked_sub(state_gas)
+                    .ok_or_else(|| crate::out_of_ergs_error!())?;
+                return resources
+                    .with_infinite_ergs(|r| self.io.deploy_code(for_ee, r, at_address, bytecode));
+            }
+        }
         // IO is fully responsible to to deploy
         // and at the end we just need to remap slice
         let (bytecode, bytecode_hash, observable_bytecode_len) = self

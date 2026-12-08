@@ -152,6 +152,8 @@ where
                 ctx.authority.state_gas_left = frame.state_limit;
                 let target = ctx.current().target;
                 let exec_used;
+                let mut status = 1;
+                let mut logs = 0;
                 match frame.mode {
                     FrameMode::Proof => {
                         if !Self::verify_frame_proof(
@@ -245,11 +247,29 @@ where
                             .div_ceil(evm_interpreter::ERGS_PER_GAS);
                         resources.reclaim(outcome.resources_returned);
                     }
+                    FrameMode::Default if frame.flags == 0 => {
+                        let Some(result) = Self::call_body_contract(
+                            system,
+                            hooks,
+                            memories.reborrow(),
+                            &frame,
+                            resources,
+                            tracer,
+                            validator,
+                        )?
+                        else {
+                            return Ok(None);
+                        };
+                        exec_used = result.execution;
+                        status = result.status as u8;
+                        logs = result.logs;
+                    }
                     _ => return Ok(None),
                 }
                 let ctx = system.frame_transaction.as_mut().unwrap();
                 ctx.frames[index].status = Some(FrameReceipt {
-                    status: 1,
+                    status,
+                    logs,
                     execution: exec_used,
                     state: frame.state_limit - ctx.authority.state_gas_left,
                 });
