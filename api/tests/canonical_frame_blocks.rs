@@ -140,7 +140,7 @@ fn run(reference: &str) {
     let marker = {
         assert_eq!(chain, profile::ZKSYS_CHAIN_ID);
         // The wallet vectors begin after GenesisUpgrade installed the settlement id.
-        let slot = derive_flat_storage_key(&B160::from(0x800bu64), &Bytes32::ZERO);
+        let slot = derive_flat_storage_key(&B160::from_limbs([0x800b, 0, 0]), &Bytes32::ZERO);
         put(
             &mut tree,
             slot,

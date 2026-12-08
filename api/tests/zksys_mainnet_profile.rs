@@ -24,7 +24,7 @@ fn batch(
     scheme: DACommitmentScheme,
 ) -> Result<BatchRunOutput, String> {
     let mut tree = InMemoryTree::<false>::empty();
-    let settlement_key = derive_flat_storage_key(&B160::from(0x800bu64), &Bytes32::ZERO);
+    let settlement_key = derive_flat_storage_key(&B160::from_limbs([0x800b, 0, 0]), &Bytes32::ZERO);
     for (key, value) in [
         (profile::marker_key(), Bytes32::from_array(marker)),
         (
