@@ -39,7 +39,7 @@ where
                 != zk_ee::common_structs::da_commitment_scheme::PubdataContent::FullPubdata
         {
             return Err(
-                internal_error!("zkSYS release requires chain 5757 and full pubdata").into(),
+                zk_ee::internal_error!("zkSYS release requires chain 5757 and full pubdata").into(),
             );
         }
         #[cfg(not(feature = "zksys-5757"))]
@@ -59,7 +59,7 @@ where
             profile::from_marker(chain, value.as_u8_array()) == profile::FrameProfile::Canonical;
         #[cfg(feature = "zksys-5757")]
         if !canonical {
-            return Err(internal_error!("missing zkSYS mainnet frame profile").into());
+            return Err(zk_ee::internal_error!("missing zkSYS mainnet frame profile").into());
         }
         Ok(canonical)
     }

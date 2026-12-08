@@ -41,8 +41,9 @@ jobs:
       - name: Check profile selection and replay the guest
         if: matrix.replica == 'a'
         env:
+          ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
           ZKSYS_5757_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
-        run: cargo test --release --locked -p zksync_os_api --features zksys-5757 --test zksys_mainnet_profile -- --nocapture
+        run: cargo test --release --locked -p zksync_os_api --features zksys-5757 --test zksys_mainnet_profile --test canonical_frame_blocks -- --nocapture --test-threads=1
   compare:
     needs: build
     runs-on: ubuntu-26.04
