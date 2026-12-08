@@ -131,6 +131,7 @@ fn run() {
         vec![0x60, 2, 0x5f, 0x5f, 0xaa],
         vec![0x5f, 0x5f, 0x5f, 0x5f, 0xb2, 0x60, 3, 0x5f, 0x5f, 0xaa],
         vec![0x60, 5, 0x60, 1, 0xb3, 0x60, 3, 0x5f, 0x5f, 0xaa],
+        vec![0x00],
     ];
     for (i, program) in programs.iter().enumerate() {
         let address = B160::from_be_bytes(addr(i as u8));
@@ -220,7 +221,8 @@ fn run() {
         check(&addr(index as u8), 50_000, false, ok);
     }
     check(&addr(0), 50_000, true, false);
-    check(&addr(0), 2_599, false, false);
+    check(&addr(17), 2_999, false, false);
+    check(&addr(17), 3_000, false, true);
     check(&addr(99), 50_000, false, false);
     let mut identity = [0; 20];
     identity[19] = 4;
