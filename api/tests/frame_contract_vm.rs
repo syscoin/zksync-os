@@ -143,6 +143,8 @@ fn run() {
         vec![
             0x5f, 0x5c, 0x15, 0x60, 9, 0x57, 0x5f, 0x5f, 0xfd, 0x5b, 0x60, 1, 0x5f, 0x5d, 0x00,
         ],
+        // Deploy a one-byte STOP using CREATE2(0, initcode, 0); fail this frame if it failed.
+        hex::decode("6360015ff35f525f6004601c5ff5156016575f5fa0005b5f5ffd").unwrap(),
     ];
     for (i, program) in programs.iter().enumerate() {
         let address = B160::from_be_bytes(addr(i as u8));
@@ -312,8 +314,9 @@ fn run() {
     // Even an empty copy cannot read a PROOF frame. Current/future status is not observable.
     assert!(prefix(15, vec![proof(0x42)], vec![(15, 3)], 0).is_none());
     assert!(prefix(16, vec![proof(0x42)], vec![(16, 3)], 0).is_none());
-    let mut sequence = |body: &[(u8, u8, u8, u64, &[u8])]| {
-        let mut frames = vec![frame(1, 3, &addr(18), 30_000, &[])];
+    let mut sequence = |before_payer: bool, body: &[(u8, u8, u8, u64, &[u8])]| {
+        let mut frames = vec![];
+        let paying = frame(1, 3, &addr(18), 30_000, &[]);
         for &(mode, flags, index, state, data) in body {
             frames.push(list(&[
                 encode(mode),
@@ -323,6 +326,11 @@ fn run() {
                 encode(0u8),
                 encode(data),
             ]));
+        }
+        if before_payer {
+            frames.push(paying);
+        } else {
+            frames.insert(0, paying);
         }
         let mut raw = vec![6];
         raw.extend(list(&[
@@ -362,11 +370,14 @@ fn run() {
     use basic_bootloader::bootloader::block_flow::zk::receipt::frame::Status::{
         Failed, Skipped, Success,
     };
-    let finished = sequence(&[
-        (2, 0, 18, 195_840, &[1]),
-        (2, 0, 20, 0, &[]),
-        (2, 0, 18, 0, &[2]),
-    ]);
+    let finished = sequence(
+        false,
+        &[
+            (2, 0, 18, 195_840, &[1]),
+            (2, 0, 20, 0, &[]),
+            (2, 0, 18, 0, &[2]),
+        ],
+    );
     assert_eq!(
         finished
             .frames
@@ -378,7 +389,7 @@ fn run() {
     );
     assert_eq!(finished.frames.results[1].state, 195_840);
     assert_eq!(finished.settlement.state_gas, 195_840);
-    let shortage = sequence(&[(2, 0, 18, 195_839, &[1]), (2, 0, 18, 0, &[2])]);
+    let shortage = sequence(false, &[(2, 0, 18, 195_839, &[1]), (2, 0, 18, 0, &[2])]);
     assert_eq!(
         shortage
             .frames
@@ -392,14 +403,17 @@ fn run() {
     assert_eq!(shortage.frames.results[1].execution, 100_000);
     let mut one = [0; 32];
     one[31] = 1;
-    let unroll = sequence(&[
-        (2, 0, 19, 97_920, &one),
-        (2, 4, 19, 0, &[]),
-        (2, 4, 20, 0, &[]),
-        (2, 0, 19, 0, &[]),
-        (2, 0, 21, 0, &[]),
-        (2, 0, 21, 0, &[]),
-    ]);
+    let unroll = sequence(
+        false,
+        &[
+            (2, 0, 19, 97_920, &one),
+            (2, 4, 19, 0, &[]),
+            (2, 4, 20, 0, &[]),
+            (2, 0, 19, 0, &[]),
+            (2, 0, 21, 0, &[]),
+            (2, 0, 21, 0, &[]),
+        ],
+    );
     assert_eq!(
         unroll
             .frames
@@ -419,10 +433,20 @@ fn run() {
         [0, 1, 0, 0, 0, 0, 0]
     );
     assert_eq!(unroll.frames.results[1].state, 97_920);
-    let clear = sequence(&[(2, 0, 19, 97_920, &one), (2, 0, 19, 0, &[])]);
+    let clear = sequence(false, &[(2, 0, 19, 97_920, &one), (2, 0, 19, 0, &[])]);
     assert_eq!(clear.frames.results[1].state, 0);
     assert_eq!(clear.frames.results[2].state, 0);
     assert_eq!(clear.settlement.state_gas, 0);
+    // 183600 for the newly created account and 1530 for its one runtime byte.
+    let deployed = sequence(true, &[(0, 0, 22, 185_130, &[])]);
+    assert_eq!(deployed.frames.results[0].status, Success);
+    assert_eq!(deployed.frames.results[0].state, 185_130);
+    assert_eq!(deployed.frames.results[0].logs, 1);
+    let failed = sequence(true, &[(0, 0, 22, 185_129, &[])]);
+    assert_eq!(failed.frames.results[0].status, Failed);
+    assert_eq!(failed.frames.results[0].state, 0);
+    assert_eq!(failed.frames.results[0].logs, 0);
+    assert_eq!(failed.frames.results[1].status, Success);
     let mut verify_native = |raw: &[u8], expected: bool| {
         let tx = FrameTransaction::decode(raw).unwrap();
         let envelope = tx.validate_static().unwrap();

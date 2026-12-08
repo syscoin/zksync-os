@@ -70,6 +70,10 @@ impl<
     type Resources = R;
     type StorageCommitment = Bytes32;
 
+    #[cfg(feature = "dev-frame-vm")]
+    fn select_frame_account_pricing(&mut self, active: bool) {
+        self.account_cache.frame_pricing = active;
+    }
     type IOTypes = EthereumIOTypesConfig;
     type InitData = P;
 

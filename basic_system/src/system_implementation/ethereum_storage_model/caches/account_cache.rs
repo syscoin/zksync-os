@@ -71,6 +71,8 @@ pub struct EthereumAccountCache<
         A,
         CacheElementProperties,
     >,
+    #[cfg(feature = "dev-frame-vm")]
+    pub(crate) frame_pricing: bool,
     pub(crate) current_tx_number: u32,
     #[allow(dead_code)]
     alloc: A,
@@ -83,6 +85,8 @@ impl<A: Allocator + Clone, R: Resources, SF: StackFactory<N>, const N: usize>
     pub fn new_from_parts(allocator: A) -> Self {
         Self {
             cache: HistoryMap::new(allocator.clone()),
+            #[cfg(feature = "dev-frame-vm")]
+            frame_pricing: false,
             current_tx_number: 0,
             alloc: allocator.clone(),
             phantom: PhantomData,
@@ -114,6 +118,13 @@ impl<A: Allocator + Clone, R: Resources, SF: StackFactory<N>, const N: usize>
         let native = R::Native::from_computational(WARM_ACCOUNT_CACHE_ACCESS_NATIVE_COST);
         resources.charge(&R::from_ergs_and_native(ergs, native))?;
 
+        let cold_extra = COLD_PROPERTIES_ACCESS_EXTRA_COST_ERGS;
+        #[cfg(feature = "dev-frame-vm")]
+        let cold_extra = if self.frame_pricing {
+            crate::system_implementation::flat_storage_model::cost_constants::FRAME_COLD_ACCOUNT_EXTRA_ERGS
+        } else {
+            cold_extra
+        };
         let mut initialized_element = false;
 
         self.cache
@@ -128,7 +139,7 @@ impl<A: Allocator + Clone, R: Resources, SF: StackFactory<N>, const N: usize>
                         let mut cost: R = if evm_interpreter::utils::is_precompile(&address) {
                             R::empty() // We've charged the access already.
                         } else {
-                            R::from_ergs(COLD_PROPERTIES_ACCESS_EXTRA_COST_ERGS)
+                            R::from_ergs(cold_extra)
                         };
                         if is_selfdestruct {
                             // Selfdestruct doesn't charge for warm, but it
@@ -166,7 +177,7 @@ impl<A: Allocator + Clone, R: Resources, SF: StackFactory<N>, const N: usize>
                                 {
                                     R::empty() // We've charged the access already.
                                 } else {
-                                    R::from_ergs(COLD_PROPERTIES_ACCESS_EXTRA_COST_ERGS)
+                                    R::from_ergs(cold_extra)
                                 };
                                 if is_selfdestruct {
                                     // Selfdestruct doesn't charge for warm, but it

@@ -23,6 +23,9 @@ pub trait StorageModel: Sized + SnapshottableIo {
     type Resources: Resources;
     type StorageCommitment: Clone + UsizeDeserializable + UsizeSerializable + core::fmt::Debug; // easier to have it here than propagate
 
+    #[cfg(feature = "dev-frame-vm")]
+    fn select_frame_account_pricing(&mut self, active: bool);
+
     /// Reads a value from contract storage at the given address and key.
     fn storage_read(
         &mut self,

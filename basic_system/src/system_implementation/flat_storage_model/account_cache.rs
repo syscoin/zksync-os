@@ -89,6 +89,8 @@ pub struct NewModelAccountCache<
         CacheElementProperties,
     >,
     // Note: this doesn't need to be equal to the actual tx number in the block, it just needs to be able to differentiate between transactions.
+    #[cfg(feature = "dev-frame-vm")]
+    pub(crate) frame_pricing: bool,
     pub(crate) current_tx_id: u32,
     alloc: A,
     phantom: PhantomData<(R, P, SF)>,
@@ -105,6 +107,8 @@ impl<
     pub fn new_from_parts(allocator: A) -> Self {
         Self {
             cache: HistoryMap::new(allocator.clone()),
+            #[cfg(feature = "dev-frame-vm")]
+            frame_pricing: false,
             current_tx_id: 0,
             alloc: allocator.clone(),
             phantom: PhantomData,
@@ -116,6 +120,7 @@ impl<
         resources: &mut R,
         address: &B160,
         is_selfdestruct: bool,
+        cold_extra: Ergs,
     ) -> Result<(), SystemError> {
         match ee_type {
             ExecutionEnvironmentType::NoEE => {}
@@ -123,7 +128,7 @@ impl<
                 let cost: R = if evm_interpreter::utils::is_precompile(&address) {
                     R::empty() // We've charged the access already.
                 } else {
-                    let mut cost = R::from_ergs(COLD_PROPERTIES_ACCESS_EXTRA_COST_ERGS);
+                    let mut cost = R::from_ergs(cold_extra);
                     if is_selfdestruct {
                         // Selfdestruct doesn't charge for warm, but it
                         // includes the warm cost for cold access
@@ -254,6 +259,13 @@ impl<
         // charge below cannot fail. The bound is data-independent and warmth is
         // rollback-aware, so the gate is identical across sequencer and proving and
         // never depends on cache-entry presence.
+        let cold_extra = COLD_PROPERTIES_ACCESS_EXTRA_COST_ERGS;
+        #[cfg(feature = "dev-frame-vm")]
+        let cold_extra = if self.frame_pricing {
+            crate::system_implementation::flat_storage_model::cost_constants::FRAME_COLD_ACCOUNT_EXTRA_ERGS
+        } else {
+            cold_extra
+        };
         let current_tx_id = self.current_tx_id;
         let (is_cold, is_missing) = match self.cache.get(address.into()) {
             Some(item) => (
@@ -268,7 +280,13 @@ impl<
         };
         if is_cold {
             let mut probe = resources.clone();
-            Self::charge_ergs_for_cold_access(ee_type, &mut probe, address, is_selfdestruct)?;
+            Self::charge_ergs_for_cold_access(
+                ee_type,
+                &mut probe,
+                address,
+                is_selfdestruct,
+                cold_extra,
+            )?;
             Self::charge_native_for_cold_access(
                 ee_type,
                 &mut probe,
@@ -378,6 +396,7 @@ impl<
                         resources,
                         address,
                         is_selfdestruct,
+                        cold_extra,
                     )?;
                     // The NEW read extra (tree non-inclusion check) is charged once
                     // per account per block; later cold accesses pay EXISTING plus
