@@ -22,6 +22,8 @@ strum_macros = { workspace = true }
 paste = { workspace = true }
 
 [features]
+host-sha256-prefix = ["dev-shrincs/host-sha256-prefix"]
+host-sha256-wots-lanes = ["dev-shrincs/host-sha256-wots-lanes"]
 dev-shrincs-verifier = ["dep:dev-shrincs", "dep:sha2"]
 cycle_marker = ["cycle_marker/log_to_file"]
 delegation = ["zk_ee/delegation", "evm_interpreter/delegation"]

@@ -42,6 +42,8 @@ alloy-primitives = { workspace = true, features = ["arbitrary"] }
 proptest = { workspace = true }
 
 [features]
+host-sha256-prefix = ["system_hooks/host-sha256-prefix"]
+host-sha256-wots-lanes = ["system_hooks/host-sha256-wots-lanes"]
 dev-frame-vm = ["evm_interpreter/dev-frame-vm", "basic_system/dev-frame-vm", "system_hooks/dev-shrincs-verifier"]
 dev-frame-block = ["dev-frame-inspection"]
 dev-frame-inspection = ["system_hooks/dev-shrincs-verifier"]

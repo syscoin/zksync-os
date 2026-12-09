@@ -31,6 +31,26 @@ impl PrefixCandidate {
         Self(state)
     }
 
+    #[cfg(all(
+        feature = "host-sha256-wots-lanes",
+        target_arch = "x86_64",
+        any(unix, windows)
+    ))]
+    pub(super) fn state(&self) -> &[u32; 8] {
+        &self.0
+    }
+
+    #[cfg(all(
+        feature = "host-sha256-wots-lanes",
+        target_arch = "x86_64",
+        any(unix, windows)
+    ))]
+    pub(super) fn single_block(&self, block: &[u8; 64]) -> [u8; N] {
+        let mut state = self.0;
+        compress_block(&mut state, block);
+        core::array::from_fn(|i| state[i / 4].to_be_bytes()[i % 4])
+    }
+
     pub(super) fn hash(&self, adrs: &[u8], parts: &[&[u8]]) -> [u8; N] {
         let mut state = self.0;
         let parts = core::iter::once(adrs).chain(parts.iter().copied());

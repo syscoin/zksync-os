@@ -16,13 +16,28 @@ use sha2::{Digest, Sha256 as Hasher};
 struct SeedPrefix<'a> {
     seed: &'a [u8],
     cached: Option<crate::sha256_host_prefix::PrefixCandidate>,
+    #[cfg(all(
+        feature = "host-sha256-wots-lanes",
+        target_arch = "x86_64",
+        any(unix, windows)
+    ))]
+    pair_wots: bool,
 }
 
 #[cfg(all(feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
 impl<'a> SeedPrefix<'a> {
-    fn new(seed: &'a [u8], cached: bool) -> Self {
+    fn new(seed: &'a [u8], cached: bool, _pair_wots: bool) -> Self {
         Self {
             seed,
+            #[cfg(all(
+                feature = "host-sha256-wots-lanes",
+                target_arch = "x86_64",
+                any(unix, windows)
+            ))]
+            pair_wots: _pair_wots
+                && std::is_x86_feature_detected!("sha")
+                && std::is_x86_feature_detected!("ssse3")
+                && std::is_x86_feature_detected!("sse4.1"),
             cached: cached.then(|| {
                 let mut block = [0; 64];
                 block[..N].copy_from_slice(seed);
@@ -72,6 +87,86 @@ fn digits<const COUNT: usize>(x: &[u8], width: usize) -> [u32; COUNT] {
         ((acc >> bits) & ((1u64 << width) - 1)) as u32
     })
 }
+// Endpoints are stored by chain index, never completion order. A lane
+// finishing its chain immediately starts the next nonempty chain.
+#[cfg(all(
+    feature = "host-sha256-wots-lanes",
+    target_arch = "x86_64",
+    any(unix, windows)
+))]
+fn recover_wots_paired(
+    values: &[[u8; N]],
+    idx: &[u32],
+    cached: &crate::sha256_host_prefix::PrefixCandidate,
+    adrs: &Adrs,
+    out: &mut [u8],
+) {
+    const NONE: usize = usize::MAX;
+    let mut lanes = [NONE; 2];
+    let mut steps = [0; 2];
+    // F tail: ADRS[22] || node[16] || 0x80 || zeroes || BE64((64+38)*8).
+    let mut blocks = [[0u8; 64]; 2];
+    for block in &mut blocks {
+        block[..ADRS_SIZE].copy_from_slice(adrs.as_bytes());
+        block[ADRS_SIZE + N] = 0x80;
+        block[56..].copy_from_slice(&((64 + ADRS_SIZE + N) as u64 * 8).to_be_bytes());
+    }
+    let mut next = 0;
+    loop {
+        for lane in 0..2 {
+            if lanes[lane] == NONE {
+                while next < idx.len() {
+                    let i = next;
+                    next += 1;
+                    if idx[i] == 15 {
+                        out[i * N..(i + 1) * N].copy_from_slice(&values[i]);
+                        continue;
+                    }
+                    lanes[lane] = i;
+                    steps[lane] = idx[i];
+                    blocks[lane][14..18].copy_from_slice(&(i as u32).to_be_bytes());
+                    blocks[lane][ADRS_SIZE..ADRS_SIZE + N].copy_from_slice(&values[i]);
+                    break;
+                }
+            }
+        }
+        if lanes == [NONE; 2] {
+            return;
+        }
+
+        for lane in 0..2 {
+            blocks[lane][18..22].copy_from_slice(&steps[lane].to_be_bytes());
+        }
+        if lanes[0] == NONE || lanes[1] == NONE {
+            // Isolated tail: finish only the remaining chain, not a dummy lane.
+            let l = if lanes[0] == NONE { 1 } else { 0 };
+            let i = lanes[l];
+            loop {
+                let node = cached.single_block(&blocks[l]);
+                steps[l] += 1;
+                if steps[l] == 15 {
+                    out[i * N..(i + 1) * N].copy_from_slice(&node);
+                    return;
+                }
+                blocks[l][18..22].copy_from_slice(&steps[l].to_be_bytes());
+                blocks[l][ADRS_SIZE..ADRS_SIZE + N].copy_from_slice(&node);
+            }
+        }
+        // SAFETY: this routine is only called after runtime feature detection.
+        let nodes = unsafe { crate::sha256_host_lanes::compress_pair(cached.state(), &blocks) };
+        for lane in 0..2 {
+            let i = lanes[lane];
+            steps[lane] += 1;
+            if steps[lane] == 15 {
+                out[i * N..(i + 1) * N].copy_from_slice(&nodes[lane]);
+                lanes[lane] = NONE;
+            } else {
+                blocks[lane][ADRS_SIZE..ADRS_SIZE + N].copy_from_slice(&nodes[lane]);
+            }
+        }
+    }
+}
+
 fn wots_root(
     values: &[u8],
     idx: &[u32],
@@ -81,6 +176,19 @@ fn wots_root(
     pk_type: u8,
 ) -> Hash {
     let mut chains = [0u8; WOTS_TW_CHAINS_SIZE];
+    #[cfg(all(
+        feature = "host-sha256-wots-lanes",
+        target_arch = "x86_64",
+        any(unix, windows)
+    ))]
+    if let Some(cached) = &prefix.cached {
+        if prefix.pair_wots {
+            adrs.set_type(chain_type);
+            recover_wots_paired(values.as_chunks::<N>().0, idx, cached, adrs, &mut chains);
+            adrs.set_type(pk_type).zero_payload12();
+            return tweak_one(prefix, adrs, &chains[..idx.len() * N]);
+        }
+    }
     for (i, (&index, value)) in idx.iter().zip(values.as_chunks::<N>().0).enumerate() {
         adrs.set_payload1(i as u32);
         let mut node = *value;
@@ -292,17 +400,23 @@ fn fallback(
 }
 
 pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
-    verify_inner(message, sig, pk, true)
+    verify_inner(message, sig, pk, true, true)
 }
 
-fn verify_inner(message: &[u8], sig: &[u8], pk: &PublicKey, _cache_prefix: bool) -> bool {
+fn verify_inner(
+    message: &[u8],
+    sig: &[u8],
+    pk: &PublicKey,
+    _cache_prefix: bool,
+    _pair_wots: bool,
+) -> bool {
     if sig.is_empty() {
         return false;
     }
     let (pk_seed, sl_root, sf_root) = (&pk[0..16], &pk[16..32], &pk[32..48]);
     let indicator = sig[0];
     #[cfg(all(feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
-    let prefix = SeedPrefix::new(pk_seed, _cache_prefix);
+    let prefix = SeedPrefix::new(pk_seed, _cache_prefix, _pair_wots);
     #[cfg(not(all(feature = "host-sha256-prefix", not(target_arch = "riscv32"))))]
     let prefix = pk_seed;
 
@@ -420,12 +534,77 @@ mod host_tests {
         let mut counts = [0; 2];
         for (msg, pk, sig) in fixtures() {
             counts[(sig[0] == FXMSS_HEIGHT) as usize] += 1;
-            assert!(verify_inner(&msg, &sig, &pk, false));
+            assert!(verify_inner(&msg, &sig, &pk, false, false));
+            assert!(verify_inner(&msg, &sig, &pk, true, false));
             assert!(verify(&msg, &sig, &pk));
-            assert!(!verify_inner(&msg, &sig[..sig.len() - 1], &pk, false));
+            assert!(!verify_inner(
+                &msg,
+                &sig[..sig.len() - 1],
+                &pk,
+                false,
+                false
+            ));
             assert!(!verify(&msg, &sig[..sig.len() - 1], &pk));
         }
         assert_eq!(counts, [2, 2]);
+    }
+
+    #[cfg(all(
+        feature = "host-sha256-wots-lanes",
+        target_arch = "x86_64",
+        any(unix, windows)
+    ))]
+    #[test]
+    fn wots_lane_refill_and_scalar_tail_match_scalar() {
+        let paired = SeedPrefix::new(&[0x62; N], true, true);
+        if !paired.pair_wots {
+            return;
+        }
+        let scalar = SeedPrefix::new(&[0x62; N], true, false);
+        let values: [u8; WOTS_TW_CHAINS_SIZE] =
+            core::array::from_fn(|i| (i as u8).wrapping_mul(17));
+        for len in [WOTS_C_CHAIN_COUNT, WOTS_TW_CHAIN_COUNT] {
+            for scenario in 0..5 {
+                let idx: Vec<u32> = (0..len)
+                    .map(|i| match scenario {
+                        0 => 15,
+                        1 => 0,
+                        2 => {
+                            if i == len - 1 {
+                                0
+                            } else {
+                                15
+                            }
+                        }
+                        3 => {
+                            if i % 2 == 0 {
+                                0
+                            } else {
+                                15
+                            }
+                        }
+                        _ => (i * 13 % 16) as u32,
+                    })
+                    .collect();
+                for (hash, pk) in [
+                    (SF_WOTS_C_HASH, SF_WOTS_C_PK),
+                    (SL_WOTS_TW_HASH, SL_WOTS_TW_PK),
+                ] {
+                    let mut address = Adrs::new();
+                    address
+                        .set_layer(3)
+                        .set_tree_address(0x0123456789abcdef)
+                        .set_payload0(17);
+                    let mut paired_address = address;
+                    let raw = &values[..len * N];
+                    assert_eq!(
+                        wots_root(raw, &idx, &scalar, &mut address, hash, pk),
+                        wots_root(raw, &idx, &paired, &mut paired_address, hash, pk),
+                    );
+                    assert_eq!(address, paired_address);
+                }
+            }
+        }
     }
 
     #[test]
@@ -440,9 +619,9 @@ mod host_tests {
                 .iter()
                 .filter(|(_, _, sig)| (sig[0] == FXMSS_HEIGHT) == stateless)
                 .collect();
-            let mut measurements = [[0u128; 9]; 2];
+            let mut measurements = [[0u128; 9]; 3];
             for iteration in 0..9 {
-                for mode in [iteration % 2, 1 - iteration % 2] {
+                for mode in [iteration % 3, (iteration + 1) % 3, (iteration + 2) % 3] {
                     let start = Instant::now();
                     for _ in 0..repetitions {
                         for (msg, pk, sig) in &cases {
@@ -450,7 +629,8 @@ mod host_tests {
                                 black_box(msg),
                                 black_box(sig),
                                 black_box(pk),
-                                mode != 0
+                                mode != 0,
+                                mode == 2
                             )));
                         }
                     }
@@ -462,9 +642,10 @@ mod host_tests {
                 values.sort_unstable();
             }
             std::println!(
-                "stateless={stateless}: scalar={:?}, portable={:?} ns/signature",
+                "stateless={stateless}: scalar={:?}, portable={:?}, paired={:?} ns/signature",
                 measurements[0],
-                measurements[1]
+                measurements[1],
+                measurements[2]
             );
         }
     }
