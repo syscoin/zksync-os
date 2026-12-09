@@ -10,3 +10,7 @@ lits = "lits"
 wich = "wich"
 tre = "tre"
 
+# Preserve the identifiers from the historical execution source.
+[default.extend-identifiers]
+UsizeWriteable = "UsizeWriteable"
+MemCpy = "MemCpy"
