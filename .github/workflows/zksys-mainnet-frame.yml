@@ -5,6 +5,8 @@ on:
       - '**/*.rs'
       - '**/Cargo.toml'
       - '**/Cargo.lock'
+      - '**/rust-toolchain*'
+      - '**/.cargo/**'
       - zksync_os/reproduce/zksys-5757.toml
       - zksync_os/reproduce/private_frame_guest.py
       - .github/workflows/zksys-mainnet-frame.yml
@@ -18,7 +20,8 @@ env:
   ZKSYNC_USE_CUDA_STUBS: "true"
 jobs:
   build:
-    if: github.repository == 'syscoin/zksync-os' && (github.event_name == 'workflow_dispatch' || github.head_ref == 'syscoin/v33-mainnet-frame-5757')
+    # Qualify stacked host and guest changes against the exact candidate, not a branch name.
+    if: github.repository == 'syscoin/zksync-os'
     runs-on: ubuntu-26.04
     strategy:
       matrix:
