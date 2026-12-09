@@ -40,6 +40,18 @@
 #![no_std]
 #[macro_use]
 extern crate alloc;
+#[cfg(all(
+    feature = "host-sha256-wots-lanes",
+    target_arch = "x86_64",
+    any(unix, windows)
+))]
+extern crate std;
+#[cfg(all(
+    feature = "host-sha256-wots-lanes",
+    target_arch = "x86_64",
+    any(unix, windows)
+))]
+mod sha256_host_lanes;
 use alloc::string::String;
 use alloc::vec::Vec;
 pub mod adrs;
@@ -47,6 +59,8 @@ pub mod fixed;
 pub mod fxmss;
 pub mod hash;
 pub mod params;
+#[cfg(all(feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
+mod sha256_host_prefix;
 pub mod stateless;
 pub mod wots;
 
