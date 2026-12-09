@@ -3,12 +3,15 @@ use alloc::alloc::Allocator;
 use alloc::vec::Vec;
 use crypto::sha3::Keccak256;
 use crypto::MiniDigest;
+use zk_ee::internal_error;
 use zk_ee::oracle::IOOracle;
+use zk_ee::system::errors::internal::InternalError;
 use zk_ee::utils::write_bytes::WriteBytes;
 use zk_ee::utils::Bytes32;
 
 const COMPACT_DA_CHUNK_BYTES: usize = 2 * 1024 * 1024;
-const BUFFER_CAPACITY: usize = COMPACT_DA_CHUNK_BYTES * 32;
+const MAX_FRAMED_PUBDATA_BYTES: usize = COMPACT_DA_CHUNK_BYTES * 32;
+const LENGTH_PREFIX_BYTES: usize = 31;
 
 /// Only the first chunk needs to be kept until the total length is known.
 pub struct SyscoinDACommitmentGenerator<A: Allocator> {
@@ -16,31 +19,35 @@ pub struct SyscoinDACommitmentGenerator<A: Allocator> {
     tail_chunk: Vec<u8, A>,
     tail_ids: Vec<[u8; 32], A>,
     framed_len: usize,
+    size_limit_exceeded: bool,
 }
 
 impl<A: Allocator + Clone> SyscoinDACommitmentGenerator<A> {
     pub fn new_in(allocator: A) -> Self {
         let mut first_chunk = Vec::with_capacity_in(COMPACT_DA_CHUNK_BYTES, allocator.clone());
-        first_chunk.extend([0u8; 31]);
+        first_chunk.extend([0u8; LENGTH_PREFIX_BYTES]);
         Self {
             first_chunk,
             tail_chunk: Vec::new_in(allocator.clone()),
             tail_ids: Vec::new_in(allocator),
-            framed_len: 31,
+            framed_len: LENGTH_PREFIX_BYTES,
+            size_limit_exceeded: false,
         }
     }
 }
 
 impl<A: Allocator> WriteBytes for SyscoinDACommitmentGenerator<A> {
     fn write(&mut self, mut buf: &[u8]) {
-        let new_len = self
-            .framed_len
-            .checked_add(buf.len())
-            .expect("compact Syscoin DA buffer length overflow");
-        assert!(
-            new_len <= BUFFER_CAPACITY,
-            "compact Syscoin DA pubdata exceeds the guest buffer capacity"
-        );
+        // The codec uses an infallible sink. Latch a size failure before touching
+        // buffers, and let the block post-op return it through its Result.
+        if self.size_limit_exceeded {
+            return;
+        }
+        if buf.len() > MAX_FRAMED_PUBDATA_BYTES - self.framed_len {
+            self.size_limit_exceeded = true;
+            return;
+        }
+        let new_len = self.framed_len + buf.len();
 
         let first_len = buf
             .len()
@@ -73,8 +80,17 @@ impl<A: Allocator> WriteBytes for SyscoinDACommitmentGenerator<A> {
 }
 
 impl<A: Allocator, O: IOOracle> DACommitmentGenerator<O> for SyscoinDACommitmentGenerator<A> {
+    fn check_pubdata_size(&self) -> Result<(), InternalError> {
+        if self.size_limit_exceeded {
+            return Err(internal_error!(
+                "compact Syscoin DA pubdata exceeds the framed batch limit"
+            ));
+        }
+        Ok(())
+    }
+
     fn finalize(&mut self, _oracle: &mut O) -> Bytes32 {
-        let length = self.framed_len - 31;
+        let length = self.framed_len - LENGTH_PREFIX_BYTES;
         self.first_chunk[0..8].copy_from_slice(&(length as u64).to_be_bytes());
 
         let mut data_ids_hasher = Keccak256::new();
@@ -244,4 +260,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn rejects_one_byte_beyond_the_framed_limit_without_buffering_it() {
+        let chunk = alloc::vec![0; COMPACT_DA_CHUNK_BYTES];
+        let mut generator = SyscoinDACommitmentGenerator::new_in(Global);
+        generator.write(&chunk[..COMPACT_DA_CHUNK_BYTES - LENGTH_PREFIX_BYTES]);
+        for _ in 0..31 {
+            generator.write(&chunk);
+        }
+        let check = |g: &SyscoinDACommitmentGenerator<Global>| {
+            DACommitmentGenerator::<DummyOracle>::check_pubdata_size(g)
+        };
+        assert!(check(&generator).is_ok());
+        assert_eq!(generator.framed_len, MAX_FRAMED_PUBDATA_BYTES);
+        assert_eq!(generator.tail_ids.len(), 31);
+
+        generator.write(&[1]);
+        assert!(check(&generator).is_err());
+        assert_eq!(generator.framed_len, MAX_FRAMED_PUBDATA_BYTES);
+        assert_eq!(generator.tail_ids.len(), 31);
+        assert!(generator.tail_chunk.is_empty());
+        generator.write(&[]);
+        assert!(check(&generator).is_err());
+    }
 }
