@@ -22,6 +22,8 @@ strum_macros = { workspace = true }
 paste = { workspace = true }
 
 [features]
+experimental-shrincs-sha256-block-compression = ["dev-shrincs-verifier", "dev-shrincs/sha256-block-compression"]
+experimental-shrincs-sha256-round-delegation = ["dev-shrincs-verifier", "dev-shrincs/sha256-round-delegation"]
 dev-shrincs-verifier = ["dep:dev-shrincs", "dep:sha2"]
 cycle_marker = ["cycle_marker/log_to_file"]
 delegation = ["zk_ee/delegation", "evm_interpreter/delegation"]

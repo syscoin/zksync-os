@@ -45,6 +45,8 @@ panic = "abort"
 debug = false
 
 [features]
+experimental-shrincs-sha256-block-compression = ["zksys-5757", "proof_running_system/experimental-shrincs-sha256-block-compression"]
+experimental-shrincs-sha256-round-delegation = ["zksys-5757", "proof_running_system/experimental-shrincs-sha256-round-delegation"]
 zksys-5757 = ["proof_running_system/zksys-5757"]
 dev-frame-vm = ["proof_running_system/dev-frame-vm"]
 dev-frame-block = ["proof_running_system/dev-frame-block"]

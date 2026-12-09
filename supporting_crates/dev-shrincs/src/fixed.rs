@@ -8,26 +8,70 @@ use crate::{
     params::*,
     PublicKey,
 };
+#[cfg(all(
+    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+    any(target_arch = "riscv32", test)
+))]
+use crate::sha256_prefix_candidate::PrefixCandidate;
+#[cfg(not(all(
+    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+    any(target_arch = "riscv32", test)
+)))]
 use sha2::{Digest, Sha256 as Hasher};
 
 // Each SHA-256 invocation starts with the same full, unfinalized 64-byte block.
 // Cloning the digest retains both its chaining value and its consumed byte length.
+#[cfg(all(
+    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+    any(target_arch = "riscv32", test)
+))]
+struct SeedPrefix(PrefixCandidate);
+#[cfg(not(all(
+    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+    any(target_arch = "riscv32", test)
+)))]
 struct SeedPrefix(Hasher);
 
 impl SeedPrefix {
     fn new(pk_seed: &[u8; N]) -> Self {
         let mut block = [0; 64];
         block[..N].copy_from_slice(pk_seed);
-        Self(Hasher::new_with_prefix(block))
+        #[cfg(all(
+            any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+            any(target_arch = "riscv32", test)
+        ))]
+        {
+            Self(PrefixCandidate::new(&block))
+        }
+        #[cfg(not(all(
+            any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+            any(target_arch = "riscv32", test)
+        )))]
+        {
+            Self(Hasher::new_with_prefix(block))
+        }
     }
 
     fn hash(&self, adrs: &[u8], parts: &[&[u8]]) -> Hash {
-        let mut hash = self.0.clone();
-        hash.update(adrs);
-        for part in parts {
-            hash.update(part);
+        #[cfg(all(
+            any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+            any(target_arch = "riscv32", test)
+        ))]
+        {
+            self.0.hash(adrs, parts)
         }
-        hash.finalize()[..N].try_into().unwrap()
+        #[cfg(not(all(
+            any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+            any(target_arch = "riscv32", test)
+        )))]
+        {
+            let mut hash = self.0.clone();
+            hash.update(adrs);
+            for part in parts {
+                hash.update(part);
+            }
+            hash.finalize()[..N].try_into().unwrap()
+        }
     }
 
     fn parent(&self, adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
@@ -290,5 +334,26 @@ pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
     ) {
         Some(root) => root == sf_root,
         None => false,
+    }
+}
+
+#[cfg(all(
+    test,
+    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+    not(target_arch = "riscv32")
+))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_verifier_matches_reference_on_both_signature_paths() {
+        let message: [u8; 32] = core::array::from_fn(|i| (i as u8).wrapping_mul(7));
+        let (secret, public) =
+            crate::keygen(&[0x4d; SEED_SIZE], crate::Structure::balanced(1).unwrap()).unwrap();
+        for counter in [Some(0), None] {
+            let sig = crate::sign(&message, b"", &secret, counter, None).unwrap();
+            assert!(verify(&message, &sig, &public));
+            assert!(crate::verify(&message, &sig, b"", &public));
+        }
     }
 }
