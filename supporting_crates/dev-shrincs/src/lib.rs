@@ -47,6 +47,8 @@ pub mod fixed;
 pub mod fxmss;
 pub mod hash;
 pub mod params;
+#[cfg(all(feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
+mod sha256_host_prefix;
 pub mod stateless;
 pub mod wots;
 

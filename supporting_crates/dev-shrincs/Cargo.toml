@@ -8,5 +8,8 @@ publish = false
 [dependencies]
 sha2 = { version = "0.10", default-features = false }
 
+[features]
+host-sha256-prefix = ["sha2/compress"]
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("blake3"))'] }

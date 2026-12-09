@@ -10,7 +10,41 @@ use crate::{
 };
 use sha2::{Digest, Sha256 as Hasher};
 
-fn tweak(pk_seed: &[u8], adrs: &Adrs, parts: &[&[u8]]) -> Hash {
+// Host-only optimization. The guest keeps using the original full-input
+// hashing, including the separate WOTS+C grinding transcript.
+#[cfg(all(feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
+struct SeedPrefix<'a> {
+    seed: &'a [u8],
+    cached: Option<crate::sha256_host_prefix::PrefixCandidate>,
+}
+
+#[cfg(all(feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
+impl<'a> SeedPrefix<'a> {
+    fn new(seed: &'a [u8], cached: bool) -> Self {
+        Self {
+            seed,
+            cached: cached.then(|| {
+                let mut block = [0; 64];
+                block[..N].copy_from_slice(seed);
+                crate::sha256_host_prefix::PrefixCandidate::new(&block)
+            }),
+        }
+    }
+}
+
+#[cfg(not(all(feature = "host-sha256-prefix", not(target_arch = "riscv32"))))]
+type SeedPrefix<'a> = &'a [u8];
+
+fn tweak(prefix: &SeedPrefix<'_>, adrs: &Adrs, parts: &[&[u8]]) -> Hash {
+    #[cfg(all(feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
+    let pk_seed = {
+        if let Some(prefix) = &prefix.cached {
+            return prefix.hash(adrs.as_bytes(), parts);
+        }
+        prefix.seed
+    };
+    #[cfg(not(all(feature = "host-sha256-prefix", not(target_arch = "riscv32"))))]
+    let pk_seed = *prefix;
     let mut hash = Hasher::new();
     hash.update(pk_seed);
     hash.update([0; 48]);
@@ -20,11 +54,11 @@ fn tweak(pk_seed: &[u8], adrs: &Adrs, parts: &[&[u8]]) -> Hash {
     }
     hash.finalize()[..N].try_into().unwrap()
 }
-fn parent(pk_seed: &[u8], adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
-    tweak(pk_seed, adrs, &[left, right])
+fn parent(prefix: &SeedPrefix<'_>, adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
+    tweak(prefix, adrs, &[left, right])
 }
-fn tweak_one(pk_seed: &[u8], adrs: &Adrs, node: &[u8]) -> Hash {
-    tweak(pk_seed, adrs, &[node])
+fn tweak_one(prefix: &SeedPrefix<'_>, adrs: &Adrs, node: &[u8]) -> Hash {
+    tweak(prefix, adrs, &[node])
 }
 fn digits<const COUNT: usize>(x: &[u8], width: usize) -> [u32; COUNT] {
     let (mut j, mut acc, mut bits) = (0usize, 0u64, 0usize);
@@ -41,7 +75,7 @@ fn digits<const COUNT: usize>(x: &[u8], width: usize) -> [u32; COUNT] {
 fn wots_root(
     values: &[u8],
     idx: &[u32],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix<'_>,
     adrs: &mut Adrs,
     chain_type: u8,
     pk_type: u8,
@@ -53,17 +87,17 @@ fn wots_root(
         adrs.set_type(chain_type);
         for step in index..15 {
             adrs.set_payload2(step);
-            node = tweak_one(pk_seed, adrs, &node);
+            node = tweak_one(prefix, adrs, &node);
         }
         chains[i * N..(i + 1) * N].copy_from_slice(&node);
     }
     adrs.set_type(pk_type).zero_payload12();
-    tweak_one(pk_seed, adrs, &chains[..idx.len() * N])
+    tweak_one(prefix, adrs, &chains[..idx.len() * N])
 }
 fn wots_tw_pubkey_from_sig(
     wots_sig: &[u8],
     message: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix<'_>,
     adrs: &mut Adrs,
 ) -> Hash {
     let mut idx = [0u32; WOTS_TW_CHAIN_COUNT];
@@ -73,23 +107,33 @@ fn wots_tw_pubkey_from_sig(
         *n = sum & 15;
         sum >>= 4;
     }
-    wots_root(
-        wots_sig,
-        &idx,
-        pk_seed,
-        adrs,
-        SL_WOTS_TW_HASH,
-        SL_WOTS_TW_PK,
-    )
+    wots_root(wots_sig, &idx, prefix, adrs, SL_WOTS_TW_HASH, SL_WOTS_TW_PK)
 }
 fn wots_c_pubkey_from_sig(
     sig: &[u8],
     digest: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix<'_>,
     adrs: &mut Adrs,
 ) -> Option<Hash> {
     adrs.set_type(SF_WOTS_C_GRIND);
-    let hashed = Sha256::h_grind(pk_seed, adrs, digest, u16::from_be_bytes([sig[0], sig[1]]));
+    let hashed = {
+        #[cfg(all(feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
+        {
+            match &prefix.cached {
+                Some(cached) => {
+                    cached.hash(&adrs.as_bytes()[..10], &[digest, &[0u8; 8], &sig[..2]])
+                }
+                None => Sha256::h_grind(
+                    prefix.seed,
+                    adrs,
+                    digest,
+                    u16::from_be_bytes([sig[0], sig[1]]),
+                ),
+            }
+        }
+        #[cfg(not(all(feature = "host-sha256-prefix", not(target_arch = "riscv32"))))]
+        Sha256::h_grind(prefix, adrs, digest, u16::from_be_bytes([sig[0], sig[1]]))
+    };
     let idx = digits::<WOTS_C_CHAIN_COUNT>(&hashed, 4);
     if idx.iter().sum::<u32>() != WOTS_C_CONSTANT_SUM as u32 {
         return None;
@@ -98,7 +142,7 @@ fn wots_c_pubkey_from_sig(
     Some(wots_root(
         &sig[2..],
         &idx,
-        pk_seed,
+        prefix,
         adrs,
         SF_WOTS_C_HASH,
         SF_WOTS_C_PK,
@@ -117,7 +161,7 @@ fn fxmss_pubkey_from_sig(
     leaf_height: u8,
     sig: &[u8],
     digest: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix<'_>,
 ) -> Option<Hash> {
     let leaf_depth = (FXMSS_HEIGHT - leaf_height) as u32;
     let head = 2 + WOTS_C_CHAINS_SIZE;
@@ -127,16 +171,16 @@ fn fxmss_pubkey_from_sig(
     let (wots_sig, auth) = sig.split_at(head);
     let mut adrs = Adrs::new();
     adrs.set_node_height(leaf_height).set_node_index(leaf_index);
-    let mut node = wots_c_pubkey_from_sig(wots_sig, digest, pk_seed, &mut adrs)?;
+    let mut node = wots_c_pubkey_from_sig(wots_sig, digest, prefix, &mut adrs)?;
     adrs.set_type(SF_FXMSS_TREE).zero_payload();
     for k in 0..leaf_depth {
         adrs.set_node_height(adrs.node_height() + 1);
         adrs.set_node_index(shr(leaf_index, k + 1));
         let sib = &auth[(k as usize) * N..((k as usize) + 1) * N];
         node = if shr(leaf_index, k) & 1 == 1 {
-            parent(pk_seed, &adrs, sib, &node)
+            parent(prefix, &adrs, sib, &node)
         } else {
-            parent(pk_seed, &adrs, &node, sib)
+            parent(prefix, &adrs, &node, sib)
         };
     }
     Some(node)
@@ -145,22 +189,22 @@ fn xmss_pubkey_from_sig(
     keypair: u32,
     sig: &[u8],
     message: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix<'_>,
     adrs: &mut Adrs,
     p: &SlhParams,
 ) -> Hash {
     let (wots_sig, auth) = sig.split_at(WOTS_TW_CHAINS_SIZE);
     adrs.set_payload0(keypair);
-    let mut node = wots_tw_pubkey_from_sig(wots_sig, message, pk_seed, adrs);
+    let mut node = wots_tw_pubkey_from_sig(wots_sig, message, prefix, adrs);
     adrs.set_type(SL_XMSS_TREE).zero_payload0();
     for k in 0..p.h_prime {
         adrs.set_payload1((k + 1) as u32)
             .set_payload2(keypair >> (k + 1));
         let sib = &auth[k * N..(k + 1) * N];
         node = if (keypair >> k) & 1 == 1 {
-            parent(pk_seed, adrs, sib, &node)
+            parent(prefix, adrs, sib, &node)
         } else {
-            parent(pk_seed, adrs, &node, sib)
+            parent(prefix, adrs, &node, sib)
         };
     }
     node
@@ -168,7 +212,7 @@ fn xmss_pubkey_from_sig(
 fn hypertree_verify(
     message: &[u8],
     sig: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix<'_>,
     mut tree: u64,
     mut leaf: u32,
     sl_root: &[u8],
@@ -179,7 +223,7 @@ fn hypertree_verify(
     for j in 0..p.d {
         adrs.set_layer(j as u8).set_tree_address(tree);
         let layer = &sig[j * p.xmss_signature_size()..(j + 1) * p.xmss_signature_size()];
-        msg = xmss_pubkey_from_sig(leaf, layer, &msg, pk_seed, &mut adrs, p);
+        msg = xmss_pubkey_from_sig(leaf, layer, &msg, prefix, &mut adrs, p);
         if j < p.d - 1 {
             leaf = (tree % (1 << p.h_prime)) as u32;
             tree >>= p.h_prime;
@@ -190,7 +234,7 @@ fn hypertree_verify(
 fn fors_pubkey_from_sig(
     sig: &[u8],
     digest: &[u8],
-    pk_seed: &[u8],
+    prefix: &SeedPrefix<'_>,
     adrs: &mut Adrs,
     p: &SlhParams,
 ) -> Hash {
@@ -204,24 +248,31 @@ fn fors_pubkey_from_sig(
         adrs.set_type(SL_FORS_TREE)
             .set_payload1(0)
             .set_payload2(tree_index);
-        let mut node = tweak_one(pk_seed, adrs, pre);
+        let mut node = tweak_one(prefix, adrs, pre);
         for j in 0..p.a {
             adrs.set_payload1((j + 1) as u32)
                 .set_payload2(tree_index >> (j + 1));
             let sib = &sig[offset..offset + N];
             offset += N;
             node = if (index >> j) & 1 == 1 {
-                parent(pk_seed, adrs, sib, &node)
+                parent(prefix, adrs, sib, &node)
             } else {
-                parent(pk_seed, adrs, &node, sib)
+                parent(prefix, adrs, &node, sib)
             };
         }
         roots[i * N..(i + 1) * N].copy_from_slice(&node);
     }
     adrs.set_type(SL_FORS_ROOTS).zero_payload12();
-    tweak_one(pk_seed, adrs, &roots)
+    tweak_one(prefix, adrs, &roots)
 }
-fn fallback(message: &[u8], sig: &[u8], pk_seed: &[u8], sl_root: &[u8], sf_root: &[u8]) -> bool {
+fn fallback(
+    message: &[u8],
+    sig: &[u8],
+    pk_seed: &[u8],
+    sl_root: &[u8],
+    sf_root: &[u8],
+    prefix: &SeedPrefix<'_>,
+) -> bool {
     if sig.len() != SPHX_SIGNATURE_SIZE {
         return false;
     }
@@ -236,19 +287,27 @@ fn fallback(message: &[u8], sig: &[u8], pk_seed: &[u8], sl_root: &[u8], sf_root:
     let mut adrs = Adrs::new();
     adrs.set_tree_address(tree).set_payload0(leaf);
     let (fors_sig, ht) = sig[N..].split_at(FORS_SIGNATURE_SIZE);
-    let root = fors_pubkey_from_sig(fors_sig, fors, pk_seed, &mut adrs, p);
-    hypertree_verify(&root, ht, pk_seed, tree, leaf, sl_root, p)
+    let root = fors_pubkey_from_sig(fors_sig, fors, prefix, &mut adrs, p);
+    hypertree_verify(&root, ht, prefix, tree, leaf, sl_root, p)
 }
 
 pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
+    verify_inner(message, sig, pk, true)
+}
+
+fn verify_inner(message: &[u8], sig: &[u8], pk: &PublicKey, _cache_prefix: bool) -> bool {
     if sig.is_empty() {
         return false;
     }
     let (pk_seed, sl_root, sf_root) = (&pk[0..16], &pk[16..32], &pk[32..48]);
     let indicator = sig[0];
+    #[cfg(all(feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
+    let prefix = SeedPrefix::new(pk_seed, _cache_prefix);
+    #[cfg(not(all(feature = "host-sha256-prefix", not(target_arch = "riscv32"))))]
+    let prefix = pk_seed;
 
     if indicator == FXMSS_HEIGHT {
-        return fallback(message, &sig[1..], pk_seed, sl_root, sf_root);
+        return fallback(message, &sig[1..], pk_seed, sl_root, sf_root, &prefix);
     }
     if !(SF_SIGNATURE_SIZE_MIN..=SF_SIGNATURE_SIZE_MAX).contains(&sig.len()) {
         return false;
@@ -278,9 +337,135 @@ pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
         leaf_height,
         &sig[1 + N + index_len..],
         &digest,
-        pk_seed,
+        &prefix,
     ) {
         Some(root) => root == sf_root,
         None => false,
+    }
+}
+
+#[cfg(all(test, feature = "host-sha256-prefix", not(target_arch = "riscv32")))]
+mod host_tests {
+    extern crate std;
+    use super::*;
+    use std::vec::Vec;
+
+    fn hex(s: &str) -> Vec<u8> {
+        s.trim()
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect()
+    }
+
+    // Fixed repository fixtures only; this is not a runtime parser.
+    fn item<'a>(cursor: &mut &'a [u8]) -> &'a [u8] {
+        let (h, tail) = cursor.split_first().unwrap();
+        let (skip, len) = match *h {
+            0..=0x7f => (0, 1),
+            0x80..=0xb7 => (1, (*h - 0x80) as usize),
+            0xc0..=0xf7 => (1, (*h - 0xc0) as usize),
+            _ => {
+                let n = (*h - if *h < 0xc0 { 0xb7 } else { 0xf7 }) as usize;
+                (
+                    1 + n,
+                    tail[..n].iter().fold(0, |acc, b| (acc << 8) | *b as usize),
+                )
+            }
+        };
+        let (prefix, rest) = cursor.split_at(skip + len);
+        *cursor = rest;
+        &prefix[skip..]
+    }
+
+    fn signature_case(vector: &str, digest: &str) -> (Vec<u8>, PublicKey, Vec<u8>) {
+        let bytes = hex(vector);
+        assert_eq!(bytes[0], 6);
+        let mut tx = item(&mut &bytes[1..]);
+        for _ in 0..3 {
+            item(&mut tx);
+        }
+        let mut proof = item(&mut item(&mut tx));
+        for _ in 0..5 {
+            item(&mut proof);
+        }
+        let proof_data = item(&mut proof);
+        let pk = proof_data[64..112].try_into().unwrap();
+        (hex(digest), pk, proof_data[112..].to_vec())
+    }
+
+    fn fixtures() -> [(Vec<u8>, PublicKey, Vec<u8>); 4] {
+        [
+            signature_case(
+                include_str!("../../../api/tests/fixtures/shrincs-account-0.hex"),
+                "d30c21bb08c1116d44fc1d8852e735ce37ba0ea8ed0ebb919cc69e3ddf3d735c",
+            ),
+            signature_case(
+                include_str!("../../../api/tests/fixtures/shrincs-account-1.hex"),
+                "3d423aa833e86976599d44ce597d94233a0f63fbf993716235ddf816bbbfaeaf",
+            ),
+            signature_case(
+                include_str!("../../../api/tests/fixtures/shrincs-claim-0.hex"),
+                "216b118ea0eab5dc28f192c5e8eed69983d963d20e5cbe8fd534c8d46d932bbb",
+            ),
+            signature_case(
+                include_str!("../../../api/tests/fixtures/shrincs-claim-1.hex"),
+                "5a5bcf3ea8023d4a48ac6a9012e8487cec0abace5667795729374ce74d89d9bb",
+            ),
+        ]
+    }
+
+    #[test]
+    fn host_verifier_matches_31337_frame_signature_fixtures() {
+        let mut counts = [0; 2];
+        for (msg, pk, sig) in fixtures() {
+            counts[(sig[0] == FXMSS_HEIGHT) as usize] += 1;
+            assert!(verify_inner(&msg, &sig, &pk, false));
+            assert!(verify(&msg, &sig, &pk));
+            assert!(!verify_inner(&msg, &sig[..sig.len() - 1], &pk, false));
+            assert!(!verify(&msg, &sig[..sig.len() - 1], &pk));
+        }
+        assert_eq!(counts, [2, 2]);
+    }
+
+    #[test]
+    #[ignore = "local wall-time microbenchmark, not a correctness or release gate"]
+    fn benchmark_31337_frame_verification() {
+        use core::hint::black_box;
+        use std::time::Instant;
+        let fixtures = fixtures();
+        let repetitions = 2_000;
+        for stateless in [false, true] {
+            let cases: Vec<_> = fixtures
+                .iter()
+                .filter(|(_, _, sig)| (sig[0] == FXMSS_HEIGHT) == stateless)
+                .collect();
+            let mut measurements = [[0u128; 9]; 2];
+            for iteration in 0..9 {
+                for mode in [iteration % 2, 1 - iteration % 2] {
+                    let start = Instant::now();
+                    for _ in 0..repetitions {
+                        for (msg, pk, sig) in &cases {
+                            assert!(black_box(verify_inner(
+                                black_box(msg),
+                                black_box(sig),
+                                black_box(pk),
+                                mode != 0
+                            )));
+                        }
+                    }
+                    measurements[mode][iteration] =
+                        start.elapsed().as_nanos() / (repetitions * cases.len()) as u128;
+                }
+            }
+            for values in &mut measurements {
+                values.sort_unstable();
+            }
+            std::println!(
+                "stateless={stateless}: scalar={:?}, portable={:?} ns/signature",
+                measurements[0],
+                measurements[1]
+            );
+        }
     }
 }
