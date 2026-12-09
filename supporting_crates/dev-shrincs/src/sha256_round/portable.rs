@@ -11,7 +11,7 @@ fn big_sigma1(value: u32) -> u32 {
 }
 
 /// SYSCOIN: portable reference for the exact round transition implemented by
-/// Airbender CSR 0x7cb. Schedule expansion is deliberately guest-side.
+/// the experimental Airbender circuit. Schedule expansion is deliberately guest-side.
 #[inline]
 pub(super) fn sha256_round(working_state: &mut [u32; 8], word: &u32, round_constant: u32) {
     let [a, b, c, d, e, f, g, h] = *working_state;

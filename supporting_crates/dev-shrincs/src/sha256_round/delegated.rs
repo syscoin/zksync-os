@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-const SYSCOIN_SHA256_ROUND_CSR: u32 = 0x7cb;
+// Keep this in sync with Airbender's common_constants::delegation_types::sha256_round::CSR.
+// V33's 0x7cb is KeccakSpecial5, not the historical V7 SHA-256 round.
+const SYSCOIN_SHA256_ROUND_CSR: u32 = 0x7d0;
 
 /// SYSCOIN: invoke one Airbender SHA-256 round transition. Schedule expansion
 /// remains ordinary guest code in the caller.

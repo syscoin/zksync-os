@@ -17,13 +17,17 @@ replace any registered artifact or verifier with either candidate.
 Only the fixed native SHRINCS tweakable-hash seed state and its suffixes use
 the optional backend. SHA-256 public-key binding, SHRINCS message transcripts,
 EVM SHA-256 and host RustCrypto behavior are unchanged. The
-`0x7cb` round ABI is x10 (32-byte-aligned writable eight-word working state),
+`0x7d0` round ABI is x10 (32-byte-aligned writable eight-word working state),
 x11 (4-byte-aligned read-only expanded word), and x12 (numeric round
 constant). The stricter state alignment is specific to this V33 candidate. The
 message schedule, feed-forward addition, and FIPS 180-4 padding are computed
 in the guest. The imported backend comes from Syscoin zkOS
 `44cf35dbfa308096dbd8ec17bd16e41aa3fcba2f` and remains MIT OR Apache-2.0
 under the repository license texts.
+
+V33's existing KeccakSpecial5 keeps `0x7cb`. The stock worker does not admit
+`0x7d0`. Do not run this feature or reuse older experimental guest binaries
+until a matching SHA-enabled worker and verifier are built and qualified.
 
 Host differential entry points:
 

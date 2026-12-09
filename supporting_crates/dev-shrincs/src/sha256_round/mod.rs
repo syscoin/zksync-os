@@ -108,7 +108,7 @@ struct RoundState([u32; 8]);
 /// Compress one 64-byte block into `state`.
 ///
 /// The rolling schedule and feed-forward addition remain ordinary guest code.
-/// On a proving RISC-V guest only each round transition is CSR `0x7cb`, keeping
+/// On a proving RISC-V guest only each round transition is delegated, keeping
 /// the delegated circuit narrow enough for its fixed trace domain.
 #[inline]
 pub fn compress_block(state: &mut [u32; 8], block: &[u8; BLOCK_BYTES]) {
