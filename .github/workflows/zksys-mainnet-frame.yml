@@ -24,6 +24,7 @@ jobs:
     if: github.repository == 'syscoin/zksync-os'
     runs-on: ubuntu-26.04
     strategy:
+      fail-fast: false
       matrix:
         replica: [a, b]
     steps:
@@ -34,10 +35,20 @@ jobs:
       - uses: ./.github/actions/setup-toolchain
       - name: Build pinned release program
         run: python3 zksync_os/reproduce/private_frame_guest.py --deployment 5757 "$GITHUB_WORKSPACE"
-      - name: Record artifact checksums
+      - name: Record candidate checksums
+        working-directory: zksync_os/dist/canonical_frame_5757
+        run: sha256sum app.bin app.text app.elf manifest.toml > SHA256SUMS
+      # Retain only digests when an intentional guest change fails the release
+      # pin check. Executable artifacts and replay still require release pins.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zksys-5757-candidate-checksums-${{ matrix.replica }}
+          path: zksync_os/dist/canonical_frame_5757/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - name: Require published artifact pins
         working-directory: zksync_os/dist/canonical_frame_5757
         run: |
-          sha256sum app.bin app.text app.elf manifest.toml > SHA256SUMS
           python3 - <<'PYTHON'
           import hashlib, pathlib, tomllib
           pins = tomllib.loads(pathlib.Path("../../reproduce/zksys-5757.toml").read_text())
@@ -57,6 +68,26 @@ jobs:
           ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
           ZKSYS_5757_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
         run: cargo test --release --locked -p zksync_os_api --features zksys-5757 --test zksys_mainnet_profile --test canonical_frame_blocks -- --nocapture --test-threads=1
+  compare-candidate-checksums:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: zksys-5757-candidate-checksums-*
+      - name: Compare independent candidate checksums (not release qualification)
+        shell: bash
+        run: |
+          a=zksys-5757-candidate-checksums-a/SHA256SUMS
+          b=zksys-5757-candidate-checksums-b/SHA256SUMS
+          for manifest in "$a" "$b"; do
+            test "$(wc -l < "$manifest")" -eq 4
+            diff -u <(printf '%s\n' app.bin app.text app.elf manifest.toml) <(cut -c 67- "$manifest")
+            test "$(grep -Ec '^[a-f0-9]{64}  [a-z.]+' "$manifest")" -eq 4
+          done
+          cmp "$a" "$b"
+          cat "$a"
   compare:
     needs: build
     runs-on: ubuntu-26.04
