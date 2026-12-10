@@ -10,7 +10,8 @@ use zk_ee::utils::write_bytes::WriteBytes;
 use zk_ee::utils::Bytes32;
 
 const COMPACT_DA_CHUNK_BYTES: usize = 2 * 1024 * 1024;
-const MAX_FRAMED_PUBDATA_BYTES: usize = COMPACT_DA_CHUNK_BYTES * 32;
+const MAX_COMPACT_DA_CHUNKS: usize = 32;
+const MAX_FRAMED_PUBDATA_BYTES: usize = COMPACT_DA_CHUNK_BYTES * MAX_COMPACT_DA_CHUNKS;
 const LENGTH_PREFIX_BYTES: usize = 31;
 
 /// Only the first chunk needs to be kept until the total length is known.
@@ -60,6 +61,9 @@ impl<A: Allocator> WriteBytes for SyscoinDACommitmentGenerator<A> {
         // bounds raw data retention to two chunks. Do not allocate it for small batches.
         if !buf.is_empty() && self.tail_chunk.capacity() == 0 {
             self.tail_chunk.reserve_exact(COMPACT_DA_CHUNK_BYTES);
+            // The proof allocator cannot grow a live allocation. Reserve each
+            // possible tail identifier once, after crossing the first chunk.
+            self.tail_ids.reserve_exact(MAX_COMPACT_DA_CHUNKS - 1);
         }
         while !buf.is_empty() {
             let take = buf
@@ -117,7 +121,31 @@ fn blob_data_id(data: &[u8]) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::alloc::Global;
+    use alloc::alloc::{AllocError, Global, Layout};
+    use core::ptr::NonNull;
+
+    #[derive(Clone, Copy)]
+    struct NoGrow;
+
+    // Delegate allocation/free, but reject reallocation like the proving allocator.
+    unsafe impl Allocator for NoGrow {
+        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+            Global.allocate(layout)
+        }
+
+        unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
+            unsafe { Global.deallocate(ptr, layout) };
+        }
+
+        unsafe fn grow(
+            &self,
+            _ptr: NonNull<u8>,
+            _old_layout: Layout,
+            _new_layout: Layout,
+        ) -> Result<NonNull<[u8]>, AllocError> {
+            panic!("PoDA generator attempted to grow an existing allocation")
+        }
+    }
 
     fn expected_compact_da_commitment(payload: &[u8]) -> Bytes32 {
         // Build the protocol preimage independently from the generator's streaming state: an
@@ -232,6 +260,7 @@ mod tests {
         );
         assert_eq!(generator.tail_chunk.capacity(), 0);
         assert!(generator.tail_ids.is_empty());
+        assert_eq!(generator.tail_ids.capacity(), 0);
     }
 
     #[test]
@@ -263,12 +292,12 @@ mod tests {
     #[test]
     fn rejects_one_byte_beyond_the_framed_limit_without_buffering_it() {
         let chunk = alloc::vec![0; COMPACT_DA_CHUNK_BYTES];
-        let mut generator = SyscoinDACommitmentGenerator::new_in(Global);
+        let mut generator = SyscoinDACommitmentGenerator::new_in(NoGrow);
         generator.write(&chunk[..COMPACT_DA_CHUNK_BYTES - LENGTH_PREFIX_BYTES]);
-        for _ in 0..31 {
+        for _ in 0..MAX_COMPACT_DA_CHUNKS - 1 {
             generator.write(&chunk);
         }
-        let check = |g: &SyscoinDACommitmentGenerator<Global>| {
+        let check = |g: &SyscoinDACommitmentGenerator<NoGrow>| {
             DACommitmentGenerator::<DummyOracle>::check_pubdata_size(g)
         };
         assert!(check(&generator).is_ok());
