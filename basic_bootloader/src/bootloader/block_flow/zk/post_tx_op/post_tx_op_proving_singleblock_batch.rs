@@ -109,6 +109,7 @@ where
                 metadata.chain_config.pubdata_content(),
             );
         });
+        da_commitment_generator.check_pubdata_size()?;
 
         let (multichain_root, settlement_layer_chain_id) = read_batch_context_inputs(&mut io);
         // IMT root snapshots: `begin` was taken in `pre_op` (before the block), `end` is taken now
