@@ -1,5 +1,6 @@
 use crate::run::convert_alloy::IntoAlloy;
 use crate::run::TxResultCallback;
+use basic_bootloader::bootloader::block_flow::zk::receipt::frame::ObservedFrameFee;
 use basic_bootloader::bootloader::result_keeper::{ResultKeeperExt, TxProcessingOutput};
 use ruint::aliases::B160;
 use std::alloc::Global;
@@ -18,6 +19,7 @@ pub use zksync_os_interface::types::TxProcessingOutputOwned;
 pub struct ForwardRunningResultKeeper<TR: TxResultCallback, T: 'static + Sized = ()> {
     pub block_header: Option<T>,
     pub frame_receipts: Vec<(usize, Vec<u8>)>,
+    pub frame_fee_payments: Vec<(usize, alloy::primitives::B256, ObservedFrameFee)>,
     pub events: Vec<GenericEventContent<MAX_EVENT_TOPICS, EthereumIOTypesConfig>>,
     pub logs: Vec<GenericLogContent<EthereumIOTypesConfig>>,
     pub storage_writes: Vec<(B160, Bytes32, Bytes32)>,
@@ -35,6 +37,7 @@ impl<TR: TxResultCallback, T: 'static + Sized> ForwardRunningResultKeeper<TR, T>
         Self {
             block_header: None,
             frame_receipts: Vec::new(),
+            frame_fee_payments: Vec::new(),
             events: vec![],
             logs: vec![],
             storage_writes: vec![],
@@ -108,6 +111,11 @@ impl<TR: TxResultCallback, T: 'static + Sized> ResultKeeperExt<EthereumIOTypesCo
         encode(&mut envelope);
         self.frame_receipts
             .push((self.tx_results.len(), envelope.0));
+    }
+
+    fn canonical_frame_fee(&mut self, hash: Bytes32, fee: ObservedFrameFee) {
+        self.frame_fee_payments
+            .push((self.tx_results.len(), hash.into_alloy(), fee));
     }
 
     fn tx_processed(
@@ -224,6 +232,10 @@ impl<TR: TxResultCallback, T: 'static + Sized> ResultKeeperExt<EthereumIOTypesCo
         encode: impl FnOnce(&mut dyn zk_ee::utils::write_bytes::WriteBytes),
     ) {
         self.forward_running_rk.canonical_frame_receipt(encode);
+    }
+
+    fn canonical_frame_fee(&mut self, hash: Bytes32, fee: ObservedFrameFee) {
+        self.forward_running_rk.canonical_frame_fee(hash, fee);
     }
 
     fn tx_processed(

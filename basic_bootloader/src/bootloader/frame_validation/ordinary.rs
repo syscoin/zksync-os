@@ -182,7 +182,7 @@ where
             })
             .map_err(|e| TxError::Validation(e.into()))?;
         let (_, Some(outcome)) = Self::run_contract_frames::<true, true>(
-            system, hooks, memories, &validated, resources, tracer, validator,
+            system, hooks, memories, &validated, resources, tracer, validator, None,
         )
         .map_err(TxError::oon_as_validation)?
         .ok_or(InvalidTransaction::InvalidEncoding)?

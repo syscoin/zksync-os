@@ -109,10 +109,39 @@ impl<'a> MinimalTransactionOutput<'a> for ZkTxResult<'a> {
     }
 }
 
+#[cfg(feature = "dev-frame-vm")]
+struct SyntheticEstimateTank {
+    tank: zk_ee::system::frame_context::fee_tank::FrameFeeTank,
+    payer_slot: Bytes32,
+    before: U256,
+    after: U256,
+}
+
+/// Metering upper bounds for the fixture, not a launch schedule. Charge the
+/// slot reads, Merkle writes and Keccaks through intrinsic_resources; guard
+/// their maximum before execution independently of any synthetic balance.
+#[cfg(feature = "dev-frame-vm")]
+const SYNTHETIC_TANK_INTRINSIC_NATIVE: u64 = {
+    use basic_system::system_functions::keccak256::keccak256_native_cost_u64;
+    use basic_system::system_implementation::flat_storage_model::cost_constants::{
+        COLD_NEW_STORAGE_READ_NATIVE_COST, COLD_NEW_STORAGE_WRITE_EXTRA_NATIVE_COST,
+        WARM_STORAGE_READ_NATIVE_COST, WARM_STORAGE_WRITE_EXTRA_NATIVE_COST,
+    };
+    let read = COLD_NEW_STORAGE_READ_NATIVE_COST + WARM_STORAGE_READ_NATIVE_COST;
+    let write = COLD_NEW_STORAGE_WRITE_EXTRA_NATIVE_COST + WARM_STORAGE_WRITE_EXTRA_NATIVE_COST;
+    2 * keccak256_native_cost_u64(64) + 9 * read + 4 * write
+};
+#[cfg(feature = "dev-frame-vm")]
+const SYNTHETIC_TANK_INTRINSIC_PUBDATA: u64 = 3 * 66;
+
 pub struct TxContextForPreAndPostProcessing<S: EthereumLikeTypes> {
     pub resources: ResourcesForTx<S>,
     pub tx_hash: Bytes32,
     pub fee_to_prepay: U256,
+    #[cfg(feature = "dev-frame-vm")]
+    synthetic_estimate_tank: Option<SyntheticEstimateTank>,
+    #[cfg(feature = "dev-frame-vm")]
+    synthetic_estimate_pubdata: u64,
     pub gas_price: U256,
     pub minimal_ergs_to_charge: Ergs,
     pub originator_nonce_to_use: u64,
@@ -261,6 +290,19 @@ where
     ) -> Result<(), TxError> {
         let from = transaction.from();
         let fee = context.fee_to_prepay;
+
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(plan) = &context.synthetic_estimate_tank {
+            plan.tank.write::<S>(
+                &mut system.io,
+                &mut context.intrinsic_resources,
+                &plan.payer_slot,
+                plan.before,
+                plan.after,
+                true,
+            )?;
+            return Ok(());
+        }
 
         system_log!(
             system,
@@ -427,6 +469,8 @@ where
             system.get_chain_config().pubdata_content(),
         );
 
+        #[cfg(feature = "dev-frame-vm")]
+        let intrinsic_pubdata = intrinsic_pubdata + context.synthetic_estimate_pubdata;
         // Pubdata for validation has been charged already,
         // we charge for the rest now.
         let (total_pubdata_used, to_charge_for_pubdata) = match pubdata_info {
@@ -471,6 +515,46 @@ where
         context: &mut Self::TransactionContext,
         _tracer: &mut impl Tracer<S>,
     ) -> Result<(), BootloaderSubsystemError> {
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(plan) = &context.synthetic_estimate_tank {
+            use zk_ee::system::frame_context::fee_tank::FrameFeeTank;
+            // No blob or service transactions can opt into this fixture.
+            let used = U256::from(context.gas_used);
+            let effective_base = context.gas_price.min(system.get_eip1559_basefee());
+            let base = used
+                .checked_mul(effective_base)
+                .ok_or(internal_error!("tank base fee"))?;
+            let tip = used
+                .checked_mul(context.gas_price - effective_base)
+                .ok_or(internal_error!("tank priority fee"))?;
+            let refund = context
+                .fee_to_prepay
+                .checked_sub(base)
+                .and_then(|amount| amount.checked_sub(tip))
+                .ok_or(internal_error!("tank fee exceeds prepayment"))?;
+            let coinbase = system.get_coinbase();
+            let tip_slot = if tip != U256::ZERO && coinbase != *transaction.from() {
+                Some(FrameFeeTank::credit_slot::<S>(
+                    coinbase,
+                    &mut context.intrinsic_resources,
+                    system.get_allocator(),
+                )?)
+            } else {
+                None
+            };
+            plan.tank.settle::<S>(
+                &mut system.io,
+                &mut context.intrinsic_resources,
+                plan.payer_slot,
+                tip_slot,
+                context.fee_to_prepay,
+                refund,
+                tip,
+                base,
+            )?;
+            return Ok(());
+        }
+
         // here we refund the user, then we will transfer fee to the operator
 
         if context.tx_gas_limit > context.gas_used {

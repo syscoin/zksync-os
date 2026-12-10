@@ -36,6 +36,15 @@ pub trait ResultKeeperExt<IOTypes: SystemIOTypesConfig>: IOResultKeeper<IOTypes>
     ) {
     }
 
+    /// Included canonical frame fee, emitted at the same attempt index as its
+    /// ordinary receipt. Kept out of the canonical receipt encoding.
+    fn canonical_frame_fee(
+        &mut self,
+        _hash: zk_ee::utils::Bytes32,
+        _fee: crate::bootloader::block_flow::zk::receipt::frame::ObservedFrameFee,
+    ) {
+    }
+
     fn block_sealed(&mut self, _block_header: Self::BlockHeader) {}
 
     fn record_sealed_block(&mut self, _header: Self::BlockHeader) {}

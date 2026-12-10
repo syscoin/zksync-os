@@ -11,6 +11,13 @@ pub trait StorageAccessPolicy<R: Resources, V>: 'static + Sized {
         resources: &mut R,
     ) -> Result<(), SystemError>;
 
+    /// Cold EVM surcharge after the native proof cost has already been paid.
+    fn charge_cold_storage_read_ergs_extra(
+        &self,
+        ee_type: ExecutionEnvironmentType,
+        resources: &mut R,
+    ) -> Result<(), SystemError>;
+
     /// Charge the extra cost of reading a key
     /// not present in the cache. This cost is added
     /// to the cost of a warm read.

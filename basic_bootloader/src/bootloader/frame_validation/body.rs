@@ -1,12 +1,20 @@
 use super::*;
 use crate::bootloader::block_flow::zk::receipt::frame::{
-    ExecutedFrames, FrameResult, Settlement, Status,
+    ExecutedFrames, FrameFeeAsset, FrameResult, ObservedFrameFee, Settlement, Status,
 };
 use crate::bootloader::transaction::rlp_encoded::frame_wire::{constraints::ATOMIC_BATCH, Frame};
+use basic_system::{
+    system_functions::keccak256::keccak256_native_cost_u64,
+    system_implementation::flat_storage_model::cost_constants::{
+        COLD_NEW_STORAGE_READ_NATIVE_COST, COLD_NEW_STORAGE_WRITE_EXTRA_NATIVE_COST,
+        WARM_STORAGE_READ_NATIVE_COST, WARM_STORAGE_WRITE_EXTRA_NATIVE_COST,
+    },
+};
 use zk_ee::internal_error;
+use zk_ee::system::frame_context::fee_tank::{FrameFeeTank, TankFeeCredits};
 use zk_ee::system::{
     errors::{cascade::CascadedError, subsystem::SubsystemError},
-    SystemFrameSnapshot,
+    Computational, SystemFrameSnapshot,
 };
 
 #[derive(Debug)]
@@ -15,6 +23,8 @@ pub struct RehearsedExecution {
     pub(super) signature_hash: [u8; 32],
     pub settlement: Settlement,
     pub payer_balance_after_settlement: U256,
+    /// Observed token ledger after settlement, only for a tank-funded rehearsal.
+    pub tank_after_settlement: Option<TankFeeCredits>,
 }
 
 impl<S: EthereumLikeTypes, F: BasicTransactionFlow<S>> BasicBootloader<S, F>
@@ -24,12 +34,64 @@ where
     pub(super) fn execute_paid_contract_body(
         system: &mut System<S>,
         hooks: &mut HooksStorage<S, S::Allocator>,
+        memories: RunnerMemoryBuffers<'_>,
+        envelope: &ValidatedFrames<'_, '_>,
+        reservation: &VerifiedFeeReservation,
+        resources: &mut S::Resources,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+    ) -> Result<Option<RehearsedExecution>, BootloaderSubsystemError> {
+        let ctx = system.frame_transaction.as_ref().unwrap();
+        let mut tank_native = if reservation.tank_payer_slot.is_some() {
+            let separate_tip =
+                reservation.payer != system.get_coinbase() && ctx.priority != U256::ZERO;
+            // Each finalized slot is read then written without an intervening
+            // revert: at most two warm reads, one cold admission, one write.
+            const NATIVE_PER_SLOT: u64 = 2 * WARM_STORAGE_READ_NATIVE_COST
+                + COLD_NEW_STORAGE_READ_NATIVE_COST
+                + WARM_STORAGE_WRITE_EXTRA_NATIVE_COST
+                + COLD_NEW_STORAGE_WRITE_EXTRA_NATIVE_COST;
+            let bound = (2 + u64::from(separate_tip)) * NATIVE_PER_SLOT
+                + if separate_tip {
+                    keccak256_native_cost_u64(64)
+                } else {
+                    0
+                };
+            let hold = S::Resources::from_native(
+                <S::Resources as Resources>::Native::from_computational(bound),
+            );
+            resources.charge(&hold)?;
+            Some(hold)
+        } else {
+            None
+        };
+        let result = Self::execute_paid_contract_body_inner(
+            system,
+            hooks,
+            memories,
+            envelope,
+            reservation,
+            resources,
+            tracer,
+            validator,
+            tank_native.as_mut(),
+        );
+        if let Some(unspent) = tank_native {
+            resources.reclaim_withheld(unspent);
+        }
+        result
+    }
+
+    fn execute_paid_contract_body_inner(
+        system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
         mut memories: RunnerMemoryBuffers<'_>,
         envelope: &ValidatedFrames<'_, '_>,
         reservation: &VerifiedFeeReservation,
         resources: &mut S::Resources,
         tracer: &mut impl Tracer<S>,
         validator: &mut impl TxValidator<S>,
+        tank_native: Option<&mut S::Resources>,
     ) -> Result<Option<RehearsedExecution>, BootloaderSubsystemError> {
         let start = reservation.paying_frame + 1;
         let tx = envelope.transaction();
@@ -136,47 +198,97 @@ where
         ) else {
             return Ok(None);
         };
-        for (recipient, credit) in [
-            (reservation.payer, settlement.payer_refund),
-            (system.get_coinbase(), settlement.tip),
-        ] {
-            if credit == U256::ZERO {
-                continue;
-            }
-            let amount = resources.with_infinite_ergs(|r| {
-                system.io.update_account_nominal_token_balance(
-                    ExecutionEnvironmentType::NoEE,
-                    r,
-                    &recipient,
-                    &credit,
-                    false,
-                    false,
+        let (asset, payer_balance_after_settlement, tank_after_settlement) =
+            if let Some(slot) = reservation.tank_payer_slot {
+                let tank = system
+                    .frame_transaction
+                    .as_ref()
+                    .and_then(|ctx| ctx.fee_tank)
+                    .ok_or_else(|| internal_error!("missing approved fee tank"))?;
+                let coinbase = system.get_coinbase();
+                let fee_resources = tank_native
+                    .ok_or_else(|| internal_error!("missing tank native settlement budget"))?;
+                let tip_slot = if settlement.tip != U256::ZERO && coinbase != reservation.payer {
+                    Some(FrameFeeTank::credit_slot::<S>(
+                        coinbase,
+                        fee_resources,
+                        system.get_allocator(),
+                    )?)
+                } else {
+                    None
+                };
+                let remaining = tank.settle::<S>(
+                    &mut system.io,
+                    fee_resources,
+                    slot,
+                    tip_slot,
+                    reservation.reserved,
+                    settlement.payer_refund,
+                    settlement.tip,
+                    settlement.base_fee_paid,
+                )?;
+                (
+                    FrameFeeAsset::PrepaidZkSys { tank: tank.0 },
+                    remaining.payer,
+                    Some(remaining),
                 )
-            });
-            match amount {
-                Ok(_) => (),
-                Err(SubsystemError::LeafUsage(_)) => return Ok(None),
-                Err(SubsystemError::Cascaded(CascadedError(never, _))) => match never {},
-                Err(e) => return Err(zk_ee::wrap_error!(e)),
-            }
-        }
-        let payer_balance_after_settlement = resources.with_infinite_ergs(|r| {
-            system.io.get_nominal_token_balance(
-                ExecutionEnvironmentType::NoEE,
-                r,
-                &reservation.payer,
-            )
-        })?;
+            } else {
+                for (recipient, credit) in [
+                    (reservation.payer, settlement.payer_refund),
+                    (system.get_coinbase(), settlement.tip),
+                ] {
+                    if credit == U256::ZERO {
+                        continue;
+                    }
+                    let amount = resources.with_infinite_ergs(|r| {
+                        system.io.update_account_nominal_token_balance(
+                            ExecutionEnvironmentType::NoEE,
+                            r,
+                            &recipient,
+                            &credit,
+                            false,
+                            false,
+                        )
+                    });
+                    match amount {
+                        Ok(_) => (),
+                        Err(SubsystemError::LeafUsage(_)) => return Ok(None),
+                        Err(SubsystemError::Cascaded(CascadedError(never, _))) => match never {},
+                        Err(e) => return Err(zk_ee::wrap_error!(e)),
+                    }
+                }
+                let payer_balance_after_settlement = resources.with_infinite_ergs(|r| {
+                    system.io.get_nominal_token_balance(
+                        ExecutionEnvironmentType::NoEE,
+                        r,
+                        &reservation.payer,
+                    )
+                })?;
+                (
+                    FrameFeeAsset::NativeSys,
+                    payer_balance_after_settlement,
+                    None,
+                )
+            };
         Ok(Some(RehearsedExecution {
             signature_hash: system.frame_transaction.as_ref().unwrap().sig_hash,
             frames: ExecutedFrames {
                 payer: reservation.payer,
+                observed_fee: ObservedFrameFee {
+                    asset,
+                    payer: reservation.payer,
+                    reserved: reservation.reserved,
+                    base: settlement.base_fee_paid,
+                    tip: settlement.tip,
+                    refund: settlement.payer_refund,
+                },
                 results,
                 block_execution_gas: settlement.block_execution_gas,
                 state_gas: settlement.state_gas,
             },
             settlement,
             payer_balance_after_settlement,
+            tank_after_settlement,
         }))
     }
 

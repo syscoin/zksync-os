@@ -268,6 +268,10 @@ where
                                         result_keeper.canonical_frame_receipt(|out| {
                                             receipt.encode_into(out)
                                         });
+                                        result_keeper.canonical_frame_fee(
+                                            tx_processing_result.tx_hash,
+                                            executed.observed_fee,
+                                        );
                                         hash
                                     }
                                 };

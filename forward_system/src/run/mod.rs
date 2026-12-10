@@ -943,6 +943,54 @@ pub fn simulate_tx<S: ReadStorage, PS: PreimageSource>(
     tracer: &mut impl Tracer<CallSimulationSystem>,
     validator: &mut impl TxValidator<CallSimulationSystem>,
 ) -> Result<TxResult, ForwardSubsystemError> {
+    simulate_tx_inner(
+        chain_config,
+        transaction,
+        block_context,
+        storage,
+        preimage_source,
+        tracer,
+        validator,
+        #[cfg(feature = "dev-frame-vm")]
+        None,
+    )
+    .map(|mut result| result.tx_results.remove(0))
+}
+
+/// Exercise a priced ordinary simulation on an owned synthetic snapshot.
+#[cfg(feature = "dev-frame-vm")]
+pub fn simulate_tx_with_synthetic_estimate_tank<S: ReadStorage, PS: PreimageSource>(
+    chain_config: ChainConfig,
+    transaction: EncodedTx,
+    block_context: BlockContext,
+    storage: S,
+    preimage_source: PS,
+    tracer: &mut impl Tracer<CallSimulationSystem>,
+    validator: &mut impl TxValidator<CallSimulationSystem>,
+    tank: ruint::aliases::B160,
+) -> Result<BlockOutput, ForwardSubsystemError> {
+    simulate_tx_inner(
+        chain_config,
+        transaction,
+        block_context,
+        storage,
+        preimage_source,
+        tracer,
+        validator,
+        Some(tank),
+    )
+}
+
+fn simulate_tx_inner<S: ReadStorage, PS: PreimageSource>(
+    chain_config: ChainConfig,
+    transaction: EncodedTx,
+    block_context: BlockContext,
+    storage: S,
+    preimage_source: PS,
+    tracer: &mut impl Tracer<CallSimulationSystem>,
+    validator: &mut impl TxValidator<CallSimulationSystem>,
+    #[cfg(feature = "dev-frame-vm")] synthetic_tank: Option<ruint::aliases::B160>,
+) -> Result<BlockOutput, ForwardSubsystemError> {
     let tx_source = TxListSource {
         transactions: vec![transaction].into(),
     };
@@ -973,17 +1021,32 @@ pub fn simulate_tx<S: ReadStorage, PS: PreimageSource>(
     let chain_config = ChainConfig::read_from_oracle(&mut oracle)
         .map_err(BootloaderSubsystemError::from)
         .map_err(wrap_error!())?;
-    CallSimulationBootloader::run_prepared::<BasicBootloaderCallSimulationConfig>(
-        oracle,
-        &mut (),
-        &mut result_keeper,
-        tracer,
-        validator,
-        chain_config,
-    )
-    .map_err(wrap_error!())?;
-    let mut block_output: BlockOutput = result_keeper.into();
-    Ok(block_output.tx_results.remove(0))
+    let run = || {
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(tank) = synthetic_tank {
+            return CallSimulationBootloader::run_prepared_with_synthetic_estimate_tank::<
+                BasicBootloaderCallSimulationConfig,
+            >(
+                oracle,
+                &mut (),
+                &mut result_keeper,
+                tracer,
+                validator,
+                chain_config,
+                tank,
+            );
+        }
+        CallSimulationBootloader::run_prepared::<BasicBootloaderCallSimulationConfig>(
+            oracle,
+            &mut (),
+            &mut result_keeper,
+            tracer,
+            validator,
+            chain_config,
+        )
+    };
+    run().map_err(wrap_error!())?;
+    Ok(result_keeper.into())
 }
 
 #[cfg(test)]

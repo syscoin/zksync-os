@@ -412,6 +412,27 @@ impl<A, B, C, D, E, F, G, H, I, J, K>
 /// Extended IO trait for use in the system and bootloader.
 ///
 pub trait IOSubsystemExt: IOSubsystem {
+    /// SYSCOIN: Bootloader-only read of the pinned zkSYS fee ledger. Unlike
+    /// ordinary storage IO it must not warm EVM access metadata.
+    fn fee_ledger_storage_read(
+        &mut self,
+        resources: &mut Self::Resources,
+        address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
+        key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageValue, SystemError>;
+
+    /// SYSCOIN: Bootloader-only compare-and-write for the pinned fee ledger.
+    /// `rebase_evm_original` is true only for sender precharge.
+    fn fee_ledger_storage_write(
+        &mut self,
+        resources: &mut Self::Resources,
+        address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
+        key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+        expected_current: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+        new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+        rebase_evm_original: bool,
+    ) -> Result<(), SystemError>;
+
     type IOOracle: IOOracle;
 
     fn init_from_oracle(oracle: Self::IOOracle) -> Result<Self, InternalError>;

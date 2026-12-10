@@ -34,6 +34,12 @@ use zk_ee::{
 use zksync_os_api::helpers::set_properties_code;
 use zksync_os_interface::traits::TxListSource;
 
+// Rehearse against the same domain as the selected SHRINCS guest profile.
+#[cfg(feature = "zksys-5757")]
+const FIXTURE_CHAIN_ID: u64 = 5757;
+#[cfg(not(feature = "zksys-5757"))]
+const FIXTURE_CHAIN_ID: u64 = 31337;
+
 fn list(items: &[Vec<u8>]) -> Vec<u8> {
     let payload = items.concat();
     let mut encoded = Vec::new();
@@ -63,7 +69,7 @@ fn payload(address: &[u8; 20], limit: u64, explicit: bool) -> Vec<u8> {
     ]);
     let mut result = vec![6];
     result.extend(list(&[
-        encode(31_337u64),
+        encode(FIXTURE_CHAIN_ID),
         list(&[]),
         encode(0u8),
         encode(&[0x12; 20][..]),
@@ -145,11 +151,21 @@ fn run() {
         ],
         // Deploy a one-byte STOP using CREATE2(0, initcode, 0); fail this frame if it failed.
         hex::decode("6360015ff35f525f6004601c5ff5156016575f5fa0005b5f5ffd").unwrap(),
+        // Synthetic tank-funded accounts 23–26 only.
+        rotation_account(),
+        rotation_account(),
+        rotation_account(),
+        rotation_account(),
+        whole_balance_token_fixture(&addr(23), &addr(17)),
     ];
     for (i, program) in programs.iter().enumerate() {
         let address = B160::from_be_bytes(addr(i as u8));
         let mut props = AccountProperties::default();
-        props.balance = U256::from(1_000_000_000u64);
+        props.balance = U256::from(if i == 23 || i == 26 {
+            0u64
+        } else {
+            1_000_000_000u64
+        });
         let code = set_properties_code(&mut props, program);
         preimages.inner.insert(props.bytecode_hash, code);
         let key = derive_flat_storage_key(
@@ -161,12 +177,40 @@ fn run() {
         tree.cold_storage.insert(key, hash);
         tree.storage_tree.insert(&key, &hash);
     }
+    use zk_ee::utils::Bytes32;
+    let tank = B160::from_be_bytes([0x44; 20]);
+    let credit = 10_000_000_000u64;
+    let total_credit = U256::from(credit * 2 + 2);
+    let key_for_credit = |i| {
+        let mut preimage = [0u8; 64];
+        preimage[12..32].copy_from_slice(&addr(i));
+        Bytes32::from_array(alloy::primitives::keccak256(preimage).0)
+    };
+    let mut total_slot_bytes = [0; 32];
+    total_slot_bytes[31] = 1;
+    let total_slot = Bytes32::from_array(total_slot_bytes);
+    for (slot, amount) in [
+        (key_for_credit(23), U256::from(credit)),
+        (key_for_credit(24), U256::from(credit)),
+        (key_for_credit(25), U256::ONE),
+        (key_for_credit(26), U256::ONE),
+        (total_slot, total_credit),
+    ] {
+        let key = derive_flat_storage_key(&tank, &slot);
+        let value = Bytes32::from_array(amount.to_be_bytes::<32>());
+        tree.cold_storage.insert(key, value);
+        tree.storage_tree.insert(&key, &value);
+    }
+    let fixture_token_key = derive_flat_storage_key(&B160::from_be_bytes(addr(27)), &Bytes32::ZERO);
+    let liquid = Bytes32::from_array(U256::from(77).to_be_bytes::<32>());
+    tree.cold_storage.insert(fixture_token_key, liquid);
+    tree.storage_tree.insert(&fixture_token_key, &liquid);
     let block = BlockContext::new_for_test();
     let metadata = ZkMetadata {
         block_level: block.clone(),
         tx_level: Default::default(),
         chain_config: zk_ee::system::metadata::chain_config::ChainConfig::new(
-            31_337,
+            FIXTURE_CHAIN_ID,
             false,
             1 << 24,
         )
@@ -248,7 +292,7 @@ fn run() {
         }
         let mut raw = vec![6];
         raw.extend(list(&[
-            encode(31_337u64),
+            encode(FIXTURE_CHAIN_ID),
             list(&[]),
             encode(nonce),
             encode(addr(owner).as_slice()),
@@ -334,7 +378,7 @@ fn run() {
         }
         let mut raw = vec![6];
         raw.extend(list(&[
-            encode(31337u64),
+            encode(FIXTURE_CHAIN_ID),
             list(&[]),
             encode(0u8),
             encode(addr(18).as_slice()),
@@ -481,12 +525,29 @@ fn run() {
         .unwrap();
         assert_eq!(ok, expected);
     };
-    // Deterministic 31337 Pali proxy fixture, also executed in Ethereum's Bogota reference VM.
-    for fixture in [
-        include_str!("fixtures/pali-proxy-548.hex"),
-        include_str!("fixtures/pali-proxy-5777.hex"),
-    ] {
-        let mut raw = hex::decode(fixture.trim()).unwrap();
+    #[cfg(not(feature = "zksys-5757"))]
+    let signatures = [
+        include_str!("fixtures/pali-proxy-548.hex")
+            .trim()
+            .to_owned(),
+        include_str!("fixtures/pali-proxy-5777.hex")
+            .trim()
+            .to_owned(),
+    ];
+    #[cfg(feature = "zksys-5757")]
+    let signatures = {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/eels-pali-5757-value-blocks.json"))
+                .unwrap();
+        [0, 1].map(|i| {
+            vectors["transactions"][i]["raw"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+    };
+    for fixture in signatures {
+        let mut raw = hex::decode(fixture).unwrap();
         verify_native(&raw, true);
         let witness = FrameTransaction::decode(&raw)
             .unwrap()
@@ -500,10 +561,153 @@ fn run() {
         raw[offset] ^= 1;
         verify_native(&raw, false);
     }
+    #[cfg(not(feature = "zksys-5757"))]
     verify_native(
         &hex::decode(include_str!("fixtures/pali-proxy-proof-gas-short.hex").trim()).unwrap(),
         false,
     );
+    let mut tank_sequence = |account: u8, app: u8, value: u64, tip: u64, state: u64| {
+        let verify = list(&[
+            encode(1u8),
+            encode(3u8),
+            encode(addr(account).as_slice()),
+            list(&[encode(30_000u64), encode(state)]),
+            encode(0u8),
+            encode(&[] as &[u8]),
+        ]);
+        let mut data = Vec::new();
+        if app == 27 {
+            data.extend_from_slice(&[0xa9, 0x05, 0x9c, 0xbb]);
+            data.extend_from_slice(&[0; 12]);
+            data.extend_from_slice(&addr(17));
+            data.extend_from_slice(&U256::from(77).to_be_bytes::<32>());
+        }
+        let execute = list(&[
+            encode(2u8),
+            encode(0u8),
+            encode(addr(app).as_slice()),
+            list(&[
+                encode(60_000u64),
+                encode(if app == 27 { 97_920u64 } else { 0 }),
+            ]),
+            encode(value),
+            encode(data.as_slice()),
+        ]);
+        let mut calls = vec![verify, execute];
+        if app == 27 {
+            // Independent post-APP observation inside this same VM execution.
+            calls.push(frame(2, 0, &addr(27), 20_000, &[]));
+        }
+        let mut raw = vec![6];
+        raw.extend(list(&[
+            encode(FIXTURE_CHAIN_ID),
+            list(&[]),
+            encode(0u8),
+            encode(addr(account).as_slice()),
+            list(&calls),
+            list(&[encode(1_000_000_000u64), encode(tip)]),
+            list(&[]),
+        ]));
+        let tx = FrameTransaction::decode(&raw).unwrap();
+        let envelope = tx.validate_static().unwrap();
+        let mut resources = <BaseResources<DecreasingNative> as Resource>::FORMAL_INFINITE;
+        let trial = BasicBootloader::<
+            ForwardRunningSystem,
+            ZkTransactionFlowOnlyEOA<ForwardRunningSystem>,
+        >::rehearse_contract_execution_with_synthetic_tank(
+            &mut system,
+            &mut hooks,
+            memory.reborrow(),
+            &envelope,
+            &mut resources,
+            &mut NopTracer::default(),
+            &mut NopTxValidator,
+            tank,
+        )
+        .unwrap();
+
+        // Success is disposable too; the parent nonce, SYS and prepaid
+        // balances must still apply after the entire rehearsal rolls back.
+        use zk_ee::execution_environment_type::ExecutionEnvironmentType::NoEE;
+        use zk_ee::system::{IOSubsystem, IOSubsystemExt};
+        let sender = B160::from_be_bytes(addr(account));
+        assert_eq!(
+            system.io.read_nonce(NoEE, &mut resources, &sender).unwrap(),
+            0
+        );
+        let expected_balance = if account == 23 || account == 26 {
+            0u64
+        } else {
+            1_000_000_000u64
+        };
+        assert_eq!(
+            system
+                .io
+                .get_nominal_token_balance(NoEE, &mut resources, &sender)
+                .unwrap(),
+            U256::from(expected_balance)
+        );
+        let expected_credit = if account == 23 || account == 24 {
+            credit
+        } else {
+            1
+        };
+        let observed = system
+            .io
+            .fee_ledger_storage_read(&mut resources, &tank, &key_for_credit(account))
+            .unwrap();
+        assert_eq!(
+            U256::from_be_bytes(observed.as_u8_array()),
+            U256::from(expected_credit)
+        );
+        let observed = system
+            .io
+            .fee_ledger_storage_read(&mut resources, &tank, &total_slot)
+            .unwrap();
+        assert_eq!(U256::from_be_bytes(observed.as_u8_array()), total_credit);
+        trial
+    };
+    use zk_ee::system::frame_context::fee_tank::TANK_STATE_GAS_PER_DIFF;
+    use zksync_os_api::frame_receipt::FrameFeeAsset;
+    let budget = 3 * TANK_STATE_GAS_PER_DIFF;
+    for (account, app, expected_status) in [(23, 27, Success), (24, 20, Failed)] {
+        let trial = tank_sequence(account, app, 0, 7, budget).unwrap();
+        let credits = trial.tank_after_settlement.unwrap();
+        let fee = trial.frames.observed_fee;
+        assert_eq!(fee.asset(), FrameFeeAsset::PrepaidZkSys { tank });
+        assert_eq!(fee.payer(), B160::from_be_bytes(addr(account)));
+        assert_eq!(fee.base(), trial.settlement.base_fee_paid);
+        assert_eq!(fee.tip(), trial.settlement.tip);
+        assert_eq!(fee.refund(), trial.settlement.payer_refund);
+        assert_eq!(fee.reserved(), fee.base() + fee.tip() + fee.refund());
+        assert_eq!(trial.frames.results[1].status, expected_status);
+        if account == 23 {
+            // Transfer required the exact full amount and the later frame
+            // checked both balances before the disposable parent rollback.
+            assert_eq!(trial.frames.results[2].status, Success);
+            assert_eq!(trial.frames.results[1].state, 97_920);
+        }
+        assert_eq!(trial.frames.results[0].state, budget);
+        assert!(trial.settlement.tip > U256::ZERO);
+        assert_eq!(credits.coinbase, Some(trial.settlement.tip));
+        assert_eq!(credits.total, total_credit - trial.settlement.base_fee_paid);
+        assert_eq!(
+            credits.payer,
+            U256::from(credit) - trial.settlement.base_fee_paid - trial.settlement.tip
+        );
+    }
+    let no_tip = tank_sequence(23, 17, 0, 0, 2 * TANK_STATE_GAS_PER_DIFF).unwrap();
+    assert_eq!(no_tip.settlement.tip, U256::ZERO);
+    assert_eq!(no_tip.tank_after_settlement.unwrap().coinbase, None);
+    let fallback = tank_sequence(25, 17, 0, 7, 0).unwrap();
+    assert!(fallback.tank_after_settlement.is_none());
+    let fee = fallback.frames.observed_fee;
+    assert_eq!(fee.asset(), FrameFeeAsset::NativeSys);
+    assert_eq!(fee.reserved(), fee.base() + fee.tip() + fee.refund());
+    assert!(fallback.payer_balance_after_settlement < U256::from(1_000_000_000u64));
+    assert!(tank_sequence(26, 17, 0, 7, budget).is_none());
+    assert!(tank_sequence(23, 17, 1, 7, budget).is_none());
+    assert!(tank_sequence(23, 17, 0, 7, budget - 1).is_none());
     check_frame_storage(&mut system);
 }
 
@@ -573,6 +777,44 @@ fn check_frame_storage(system: &mut System<ForwardRunningSystem>) {
     assert_eq!(write(system, value), (100, SlotChange::None));
     assert_eq!(system.io.get_refund_counter().ergs().0, 10_000 * 256);
     system.finish_valid_tx().unwrap();
+}
+
+// Test-only subset of ERC-20: send the entire slot-0 balance from one
+// authorized owner to one fixed recipient, storing the result in slot 1.
+// An empty call checks that those exact balances were observed after sending.
+fn whole_balance_token_fixture(owner: &[u8; 20], recipient: &[u8; 20]) -> Vec<u8> {
+    fn require(code: &mut Vec<u8>, condition: &[u8]) {
+        code.extend(condition);
+        let jump = code.len();
+        // PUSH1 destination; JUMPI; PUSH0 PUSH0 REVERT; JUMPDEST.
+        code.extend([0x60, 0, 0x57, 0x5f, 0x5f, 0xfd, 0x5b]);
+        code[jump + 1] = u8::try_from(jump + 6).unwrap();
+    }
+    let mut code = vec![0x36, 0x15, 0x60, 0, 0x57]; // Branch on empty calldata.
+    require(&mut code, &[0x36, 0x60, 68, 0x14]); // CALLDATASIZE == 68.
+    require(
+        &mut code,
+        &[
+            0x5f, 0x35, 0x60, 224, 0x1c, 0x63, 0xa9, 0x05, 0x9c, 0xbb, 0x14,
+        ],
+    );
+    let mut check_caller = vec![0x33, 0x73];
+    check_caller.extend(owner);
+    check_caller.push(0x14);
+    require(&mut code, &check_caller);
+    let mut check_recipient = vec![0x60, 4, 0x35, 0x73];
+    check_recipient.extend(recipient);
+    check_recipient.push(0x14);
+    require(&mut code, &check_recipient);
+    require(&mut code, &[0x60, 36, 0x35, 0x5f, 0x54, 0x14]); // Full balance.
+                                                             // Update the two liquid-balance slots, then return successfully.
+    code.extend([0x5f, 0x5f, 0x55, 0x60, 36, 0x35, 0x60, 1, 0x55, 0x00]);
+    code[3] = u8::try_from(code.len()).unwrap();
+    code.push(0x5b);
+    require(&mut code, &[0x5f, 0x54, 0x15]); // Old balance == 0.
+    require(&mut code, &[0x60, 1, 0x54, 0x60, 77, 0x14]); // New == 77.
+    code.push(0x00);
+    code
 }
 
 fn rotation_account() -> Vec<u8> {

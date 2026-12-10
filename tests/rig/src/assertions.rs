@@ -438,6 +438,7 @@ mod tests {
             .map(|o| o.computational_native_used)
             .unwrap_or_default();
         BlockOutput {
+            frame_fee_payments: Vec::new(),
             header: Header::default().seal_slow(),
             tx_results: vec![result],
             storage_writes: vec![],
