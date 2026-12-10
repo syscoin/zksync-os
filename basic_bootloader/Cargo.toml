@@ -42,6 +42,8 @@ alloy-primitives = { workspace = true, features = ["arbitrary"] }
 proptest = { workspace = true }
 
 [features]
+experimental-shrincs-sha256-block-compression = ["system_hooks/experimental-shrincs-sha256-block-compression"]
+experimental-shrincs-sha256-round-delegation = ["system_hooks/experimental-shrincs-sha256-round-delegation"]
 zksys-5757 = ["dev-frame-vm"]
 dev-frame-vm = ["evm_interpreter/dev-frame-vm", "basic_system/dev-frame-vm", "system_hooks/dev-shrincs-verifier"]
 dev-frame-block = ["dev-frame-inspection"]

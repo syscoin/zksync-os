@@ -29,6 +29,8 @@ hex = { workspace = true }
 fastrand = "2.0.2"
 
 [features]
+experimental-shrincs-sha256-block-compression = ["basic_bootloader/experimental-shrincs-sha256-block-compression"]
+experimental-shrincs-sha256-round-delegation = ["basic_bootloader/experimental-shrincs-sha256-round-delegation"]
 zksys-5757 = ["dev-frame-vm", "basic_bootloader/zksys-5757"]
 dev-frame-vm = ["basic_bootloader/dev-frame-vm"]
 dev-frame-block = ["basic_bootloader/dev-frame-block"]

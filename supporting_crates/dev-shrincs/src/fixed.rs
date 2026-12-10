@@ -8,12 +8,12 @@ use crate::{
     params::*,
     PublicKey,
 };
+#[cfg(not(all(feature = "sha256-experimental", any(target_arch = "riscv32", test))))]
 use sha2::{Digest, Sha256 as Hasher};
-
-// Each SHA-256 invocation starts with the same full, unfinalized 64-byte block.
-// Cloning the digest retains both its chaining value and its consumed byte length.
+// Clone the full, unfinalized SHA-256 public-seed block.
+#[cfg(not(all(feature = "sha256-experimental", any(target_arch = "riscv32", test))))]
 struct SeedPrefix(Hasher);
-
+#[cfg(not(all(feature = "sha256-experimental", any(target_arch = "riscv32", test))))]
 impl SeedPrefix {
     fn new(pk_seed: &[u8; N]) -> Self {
         let mut block = [0; 64];
@@ -290,5 +290,55 @@ pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
     ) {
         Some(root) => root == sf_root,
         None => false,
+    }
+}
+
+// The experimental compressor is selected here so that the stock path keeps
+// the source locations embedded in the pinned 5757 guest's panic metadata.
+#[cfg(all(feature = "sha256-experimental", any(target_arch = "riscv32", test)))]
+struct SeedPrefix(crate::sha256_prefix_candidate::PrefixCandidate);
+
+#[cfg(all(feature = "sha256-experimental", any(target_arch = "riscv32", test)))]
+impl SeedPrefix {
+    fn new(pk_seed: &[u8; N]) -> Self {
+        let mut block = [0; 64];
+        block[..N].copy_from_slice(pk_seed);
+        Self(crate::sha256_prefix_candidate::PrefixCandidate::new(&block))
+    }
+
+    fn hash(&self, adrs: &[u8], parts: &[&[u8]]) -> Hash {
+        self.0.hash(adrs, parts)
+    }
+
+    fn parent(&self, adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
+        self.hash(adrs.as_bytes(), &[left, right])
+    }
+
+    fn one(&self, adrs: &Adrs, node: &[u8]) -> Hash {
+        self.hash(adrs.as_bytes(), &[node])
+    }
+}
+
+#[cfg(all(
+    test,
+    any(
+        feature = "sha256-block-compression",
+        feature = "sha256-round-delegation"
+    ),
+    not(target_arch = "riscv32")
+))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_verifier_matches_reference_on_both_signature_paths() {
+        let message: [u8; 32] = core::array::from_fn(|i| (i as u8).wrapping_mul(7));
+        let (secret, public) =
+            crate::keygen(&[0x4d; SEED_SIZE], crate::Structure::balanced(1).unwrap()).unwrap();
+        for counter in [Some(0), None] {
+            let sig = crate::sign(&message, b"", &secret, counter, None).unwrap();
+            assert!(verify(&message, &sig, &public));
+            assert!(crate::verify(&message, &sig, b"", &public));
+        }
     }
 }
