@@ -47,16 +47,13 @@ pub mod fixed;
 pub mod fxmss;
 pub mod hash;
 pub mod params;
+#[cfg(all(feature = "sha256-experimental", any(target_arch = "riscv32", test)))]
+mod sha256_prefix_candidate;
 #[cfg(all(
     feature = "sha256-round-delegation",
     any(target_arch = "riscv32", test)
 ))]
 mod sha256_round;
-#[cfg(all(
-    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
-    any(target_arch = "riscv32", test)
-))]
-mod sha256_prefix_candidate;
 pub mod stateless;
 pub mod wots;
 

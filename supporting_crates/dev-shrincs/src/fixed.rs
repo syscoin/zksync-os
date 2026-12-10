@@ -8,70 +8,26 @@ use crate::{
     params::*,
     PublicKey,
 };
-#[cfg(all(
-    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
-    any(target_arch = "riscv32", test)
-))]
-use crate::sha256_prefix_candidate::PrefixCandidate;
-#[cfg(not(all(
-    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
-    any(target_arch = "riscv32", test)
-)))]
+#[cfg(not(all(feature = "sha256-experimental", any(target_arch = "riscv32", test))))]
 use sha2::{Digest, Sha256 as Hasher};
-
-// Each SHA-256 invocation starts with the same full, unfinalized 64-byte block.
-// Cloning the digest retains both its chaining value and its consumed byte length.
-#[cfg(all(
-    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
-    any(target_arch = "riscv32", test)
-))]
-struct SeedPrefix(PrefixCandidate);
-#[cfg(not(all(
-    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
-    any(target_arch = "riscv32", test)
-)))]
+// Clone the full, unfinalized SHA-256 public-seed block.
+#[cfg(not(all(feature = "sha256-experimental", any(target_arch = "riscv32", test))))]
 struct SeedPrefix(Hasher);
-
+#[cfg(not(all(feature = "sha256-experimental", any(target_arch = "riscv32", test))))]
 impl SeedPrefix {
     fn new(pk_seed: &[u8; N]) -> Self {
         let mut block = [0; 64];
         block[..N].copy_from_slice(pk_seed);
-        #[cfg(all(
-            any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
-            any(target_arch = "riscv32", test)
-        ))]
-        {
-            Self(PrefixCandidate::new(&block))
-        }
-        #[cfg(not(all(
-            any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
-            any(target_arch = "riscv32", test)
-        )))]
-        {
-            Self(Hasher::new_with_prefix(block))
-        }
+        Self(Hasher::new_with_prefix(block))
     }
 
     fn hash(&self, adrs: &[u8], parts: &[&[u8]]) -> Hash {
-        #[cfg(all(
-            any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
-            any(target_arch = "riscv32", test)
-        ))]
-        {
-            self.0.hash(adrs, parts)
+        let mut hash = self.0.clone();
+        hash.update(adrs);
+        for part in parts {
+            hash.update(part);
         }
-        #[cfg(not(all(
-            any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
-            any(target_arch = "riscv32", test)
-        )))]
-        {
-            let mut hash = self.0.clone();
-            hash.update(adrs);
-            for part in parts {
-                hash.update(part);
-            }
-            hash.finalize()[..N].try_into().unwrap()
-        }
+        hash.finalize()[..N].try_into().unwrap()
     }
 
     fn parent(&self, adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
@@ -337,9 +293,38 @@ pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
     }
 }
 
+// The experimental compressor is selected here so that the stock path keeps
+// the source locations embedded in the pinned 5757 guest's panic metadata.
+#[cfg(all(feature = "sha256-experimental", any(target_arch = "riscv32", test)))]
+struct SeedPrefix(crate::sha256_prefix_candidate::PrefixCandidate);
+
+#[cfg(all(feature = "sha256-experimental", any(target_arch = "riscv32", test)))]
+impl SeedPrefix {
+    fn new(pk_seed: &[u8; N]) -> Self {
+        let mut block = [0; 64];
+        block[..N].copy_from_slice(pk_seed);
+        Self(crate::sha256_prefix_candidate::PrefixCandidate::new(&block))
+    }
+
+    fn hash(&self, adrs: &[u8], parts: &[&[u8]]) -> Hash {
+        self.0.hash(adrs, parts)
+    }
+
+    fn parent(&self, adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
+        self.hash(adrs.as_bytes(), &[left, right])
+    }
+
+    fn one(&self, adrs: &Adrs, node: &[u8]) -> Hash {
+        self.hash(adrs.as_bytes(), &[node])
+    }
+}
+
 #[cfg(all(
     test,
-    any(feature = "sha256-block-compression", feature = "sha256-round-delegation"),
+    any(
+        feature = "sha256-block-compression",
+        feature = "sha256-round-delegation"
+    ),
     not(target_arch = "riscv32")
 ))]
 mod tests {
