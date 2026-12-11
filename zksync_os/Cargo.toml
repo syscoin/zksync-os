@@ -12,9 +12,9 @@ categories = ["cryptography"]
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-airbender = { package = "airbender-sdk", git = "https://github.com/syscoin/airbender-platform", rev = "aedd616f8dd49d448099271c284e9df21d489e49", default-features = false, features = ["allocator-custom"] }
+airbender = { package = "airbender-sdk", git = "https://github.com/syscoin/airbender-platform", rev = "ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3", default-features = false, features = ["allocator-custom", "ram-1gb"] }
 proof_running_system = { path = "../proof_running_system", default-features = false }
-crypto = { git = "https://github.com/syscoin/airbender-platform", rev = "aedd616f8dd49d448099271c284e9df21d489e49", package = "airbender-crypto", default-features = false, optional = true }
+crypto = { git = "https://github.com/syscoin/airbender-platform", rev = "ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3", package = "airbender-crypto", default-features = false, optional = true }
 
 [profile.dev]
 opt-level = 0

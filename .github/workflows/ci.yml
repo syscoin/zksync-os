@@ -40,7 +40,7 @@ jobs:
 
     canonical_frame_guest:
         name: Private frame guest replay
-        if: github.repository == 'syscoin/zksync-os' && (github.head_ref == 'syscoin/v33-eip8141-block-entry' || github.head_ref == 'syscoin/v33-eip8141-value-transfer' || github.head_ref == 'syscoin/v33-shrincs-cached-sha256')
+        if: github.repository == 'syscoin/zksync-os' && (github.head_ref == 'syscoin/v33-eip8141-block-entry' || github.head_ref == 'syscoin/v33-eip8141-value-transfer' || github.head_ref == 'syscoin/v33-shrincs-cached-sha256' || github.head_ref == 'codex/v33-platform-rc1-consumer')
         needs: frame_conformance
         runs-on: ubuntu-latest
         timeout-minutes: 90
@@ -71,6 +71,15 @@ jobs:
               env:
                   ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_private
               run: cargo test --release --locked -p zksync_os_api --features dev-frame-vm --test canonical_frame_blocks -- --nocapture --test-threads=1
+
+            - name: Build and replay the V3 candidate for zkSYS 5757
+              if: github.head_ref == 'codex/v33-platform-rc1-consumer'
+              env:
+                  ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
+                  ZKSYS_5757_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
+              run: |
+                  (cd zksync_os && cargo airbender build --app-name canonical_frame_5757 --release -- --locked --features proving,production,multiblock-batch,zksys-5757)
+                  cargo test --release --locked -p zksync_os_api --features zksys-5757 --test zksys_mainnet_profile --test canonical_frame_blocks -- --nocapture --test-threads=1
 
             - uses: actions/upload-artifact@v4
               if: ${{ !cancelled() && hashFiles('zksync_os/dist/canonical_frame_private/SHA256SUMS') != '' }}

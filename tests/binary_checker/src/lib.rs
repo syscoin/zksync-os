@@ -3,22 +3,9 @@ mod tests {
     use std::{io::Read, path::PathBuf, str::FromStr};
 
     use riscv_transpiler::ir::{
-        preprocess_bytecode, DecodingOptions, FullUnsignedMachineDecoderConfig, InstructionName,
+        simple_instruction_set::{preprocess_bytecode, InstructionName},
+        FullUnsignedMachineDecoderConfig,
     };
-
-    /// Decoder config used to preprocess ZKsync OS binaries when
-    /// checking them for unsupported opcodes.
-    struct BinaryCheckerDecoderConfig;
-
-    impl DecodingOptions for BinaryCheckerDecoderConfig {
-        const SUPPORT_MOP: bool = true;
-        const SUPPORT_MUL_DIV: bool =
-            <FullUnsignedMachineDecoderConfig as DecodingOptions>::SUPPORT_MUL_DIV;
-        const SUPPORT_SIGNED_MUL_DIV: bool =
-            <FullUnsignedMachineDecoderConfig as DecodingOptions>::SUPPORT_SIGNED_MUL_DIV;
-        const SUPPORT_SUBWORD_MEM_ACCESS: bool =
-            <FullUnsignedMachineDecoderConfig as DecodingOptions>::SUPPORT_SUBWORD_MEM_ACCESS;
-    }
 
     fn read_text_section(app_dist_path: &str) -> Vec<u32> {
         let mut binary = vec![];
@@ -62,7 +49,8 @@ mod tests {
         //      encoding as the canonical UNIMP marker.
         const CANONICAL_UNIMP: u32 = 0xc0001073;
 
-        let instructions = preprocess_bytecode::<BinaryCheckerDecoderConfig>(&text_section);
+        let instructions =
+            preprocess_bytecode::<FullUnsignedMachineDecoderConfig, true>(&text_section);
         let illegal: Vec<(usize, u32)> = instructions
             .iter()
             .enumerate()

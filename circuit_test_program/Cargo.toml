@@ -10,5 +10,5 @@ keywords = ["blockchain", "zksync", "zk", "risc-v"]
 categories = ["cryptography"]
 
 [dependencies]
-airbender = { package = "airbender-sdk", git = "https://github.com/syscoin/airbender-platform", rev = "aedd616f8dd49d448099271c284e9df21d489e49" }
-crypto = { git = "https://github.com/syscoin/airbender-platform", rev = "aedd616f8dd49d448099271c284e9df21d489e49", package = "airbender-crypto", default-features = false, features = ["proving"] }
+airbender = { package = "airbender-sdk", git = "https://github.com/syscoin/airbender-platform", rev = "ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3" }
+crypto = { git = "https://github.com/syscoin/airbender-platform", rev = "ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3", package = "airbender-crypto", default-features = false, features = ["proving"] }

@@ -32,6 +32,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-toolchain
+        with:
+          rev: aedd616f8dd49d448099271c284e9df21d489e49
       - name: Retain the reproduction recipe for the pinned source
         run: cp zksync_os/reproduce/private_frame_guest.py "$RUNNER_TEMP/rebuild.py"
       - uses: actions/checkout@v4

@@ -5,10 +5,20 @@ version = 4
 [[package]]
 name = "add_sub_lui_auipc_mop"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "add_sub_lui_auipc_mop"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -19,25 +29,22 @@ name = "add_sub_lui_auipc_mop_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
 name = "addr2line"
-version = "0.27.1"
+version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4"
+checksum = "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b"
 dependencies = [
  "cpp_demangle",
  "fallible-iterator",
  "gimli",
- "memmap2",
- "object",
  "rustc-demangle",
  "smallvec",
- "typed-arena",
 ]
 
 [[package]]
@@ -76,8 +83,8 @@ dependencies = [
 
 [[package]]
 name = "airbender-codec"
-version = "0.2.4"
-source = "git+https://github.com/syscoin/airbender-platform?rev=aedd616f8dd49d448099271c284e9df21d489e49#aedd616f8dd49d448099271c284e9df21d489e49"
+version = "0.3.0"
+source = "git+https://github.com/syscoin/airbender-platform?rev=ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3#ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3"
 dependencies = [
  "airbender-core",
  "bincode 2.0.1",
@@ -86,8 +93,8 @@ dependencies = [
 
 [[package]]
 name = "airbender-core"
-version = "0.2.4"
-source = "git+https://github.com/syscoin/airbender-platform?rev=aedd616f8dd49d448099271c284e9df21d489e49#aedd616f8dd49d448099271c284e9df21d489e49"
+version = "0.3.0"
+source = "git+https://github.com/syscoin/airbender-platform?rev=ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3#ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3"
 dependencies = [
  "serde",
  "thiserror 2.0.18",
@@ -96,8 +103,8 @@ dependencies = [
 
 [[package]]
 name = "airbender-crypto"
-version = "0.2.4"
-source = "git+https://github.com/syscoin/airbender-platform?rev=aedd616f8dd49d448099271c284e9df21d489e49#aedd616f8dd49d448099271c284e9df21d489e49"
+version = "0.3.0"
+source = "git+https://github.com/syscoin/airbender-platform?rev=ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3#ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3"
 dependencies = [
  "ark-bls12-381 0.5.0",
  "ark-bn254 0.5.0",
@@ -106,9 +113,9 @@ dependencies = [
  "ark-serialize 0.5.0",
  "ark-std 0.5.0",
  "blake2",
- "blake2s_u32",
+ "blake2s_u32 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "cfg-if",
- "common_constants",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "const_for",
  "educe",
  "itertools 0.14.0",
@@ -126,21 +133,22 @@ dependencies = [
 
 [[package]]
 name = "airbender-host"
-version = "0.2.4"
-source = "git+https://github.com/syscoin/airbender-platform?rev=aedd616f8dd49d448099271c284e9df21d489e49#aedd616f8dd49d448099271c284e9df21d489e49"
+version = "0.3.0"
+source = "git+https://github.com/syscoin/airbender-platform?rev=ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3#ed85bb6a6c4cf35314fbdb76ecf082bc9a7039f3"
 dependencies = [
  "airbender-codec",
  "airbender-core",
- "execution_utils",
- "gpu_prover",
- "riscv_transpiler",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover_pipeline",
+ "riscv_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "sha3 0.10.9",
  "sysinfo",
  "thiserror 2.0.18",
  "tracing",
- "verifier_common",
 ]
 
 [[package]]
@@ -2157,7 +2165,7 @@ dependencies = [
  "cfg-if",
  "cycle_marker",
  "evm_interpreter",
- "full_statement_verifier",
+ "full_statement_verifier 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "hex",
  "paste",
  "proptest",
@@ -2218,10 +2226,20 @@ dependencies = [
 [[package]]
 name = "bigint_with_control"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "bigint_with_control"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -2232,9 +2250,9 @@ name = "bigint_with_control_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -2247,7 +2265,7 @@ checksum = "230c5f1ca6a325a32553f8640d31ac9b49f2411e901e427570154868b46da4f7"
 name = "binary_checker"
 version = "0.1.0"
 dependencies = [
- "riscv_transpiler",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
 ]
 
 [[package]]
@@ -2348,12 +2366,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2_g_function"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "blake2_with_compression"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
 name = "blake2_with_compression"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -2364,9 +2402,18 @@ name = "blake2_with_compression_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+]
+
+[[package]]
+name = "blake2s_u32"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "unroll",
 ]
 
 [[package]]
@@ -2374,7 +2421,7 @@ name = "blake2s_u32"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
 ]
 
@@ -2590,6 +2637,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "circuit_common"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde",
+ "serde_json",
+ "witness_eval_generator",
+]
+
+[[package]]
 name = "clap"
 version = "2.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2701,6 +2762,15 @@ checksum = "ba5a308b75df32fe02788e748662718f03fde005016435c444eea572398219fd"
 dependencies = [
  "bytes",
  "memchr",
+]
+
+[[package]]
+name = "common_constants"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "seq-macro",
+ "serde",
 ]
 
 [[package]]
@@ -2849,11 +2919,29 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "cpp_demangle"
-version = "0.5.1"
+version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0667304c32ea56cb4cd6d2d7c0cfe9a2f8041229db8c033af7f8d69492429def"
+checksum = "f2bb79cb74d735044c972aae58ed0aaa9a837e85b01106a54c39e42e97f62253"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "cpu_execution_prover"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "crossbeam-channel",
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "execution_prover",
+ "execution_prover_model",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "setups 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "trace_and_split 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "worker 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
 ]
 
 [[package]]
@@ -2952,18 +3040,6 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
 name = "crypto-bigint"
-version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0dc92fb57ca44df6db8059111ab3af99a63d5d0f8375d9972e319a379c6bab76"
-dependencies = [
- "generic-array",
- "rand_core 0.6.4",
- "subtle",
- "zeroize",
-]
-
-[[package]]
-name = "crypto-bigint"
 version = "0.7.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c20ddcb723ddbfd26159cd407e040dcfd3b07b1021a0d9548a8a63d3bdd47ddd"
@@ -3000,14 +3076,36 @@ dependencies = [
 [[package]]
 name = "cs"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "arrayvec",
+ "blake2s_u32 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "proc-macro2",
+ "quote",
+ "rayon",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "seq-macro",
+ "serde",
+ "serde_json",
+ "serde_with",
+ "smallvec",
+ "type-map",
+]
+
+[[package]]
+name = "cs"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
  "bincode 1.3.3",
- "blake2s_u32",
- "common_constants",
+ "blake2s_u32 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "derivative",
- "fft",
- "field",
+ "fft 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "itertools 0.14.0",
  "proc-macro2",
  "quote",
@@ -3301,13 +3399,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "dynasm"
+version = "5.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd358e74d2f8d71a11b7a2c51c67ad5df3de06003b0596875e47bc09126c894e"
+dependencies = [
+ "bitflags 2.11.1",
+ "byteorder",
+ "lazy_static",
+ "proc-macro-error3",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
+]
+
+[[package]]
 name = "dynasmrt"
 version = "4.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bc32ed2a02b82bc43a7631dd624e8c5731a8377e40a468da28e62fc2e028952"
 dependencies = [
  "byteorder",
- "dynasm",
+ "dynasm 4.0.2",
+ "fnv",
+ "memmap2",
+]
+
+[[package]]
+name = "dynasmrt"
+version = "5.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6efe03f6bd356ae85eeea7ee14c2bf54e664a949d089d238364b5a99afbc4116"
+dependencies = [
+ "byteorder",
+ "dynasm 5.1.0",
  "fnv",
  "memmap2",
 ]
@@ -3365,11 +3490,10 @@ dependencies = [
 [[package]]
 name = "elliptic-curve"
 version = "0.13.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5e6043086bf7973472e0c7dff2142ea0b680d30e18d9cc40f267efbf222bd47"
+source = "git+https://github.com/syscoin/rustcrypto-traits?rev=b088b0f54727acfa57bd681df110e06402e288b6#b088b0f54727acfa57bd681df110e06402e288b6"
 dependencies = [
  "base16ct 0.2.0",
- "crypto-bigint 0.5.5",
+ "crypto-bigint",
  "digest 0.10.7",
  "ff 0.13.1",
  "generic-array",
@@ -3390,7 +3514,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c"
 dependencies = [
  "base16ct 1.0.0",
- "crypto-bigint 0.7.12",
+ "crypto-bigint",
  "crypto-common 0.2.2",
  "digest 0.11.3",
  "ff 0.14.0",
@@ -3642,25 +3766,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "execution_prover"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "crossbeam-channel",
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "execution_prover_model",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "itertools 0.14.0",
+ "log",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "setups 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "trace_and_split 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "type-map",
+ "verifier_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "worker 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "execution_prover_model"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "setups 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
 name = "execution_utils"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
  "clap 4.6.1",
- "full_statement_verifier",
- "gpu_prover",
+ "full_statement_verifier 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "log",
- "prover",
  "prover_examples",
  "reduced_keccak",
- "riscv_common",
- "riscv_transpiler",
+ "riscv_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
- "setups",
+ "setups 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "sha3 0.10.9",
- "trace_and_split",
- "verifier_common",
+ "trace_and_split 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -3720,14 +3877,36 @@ dependencies = [
 [[package]]
 name = "fft"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "type-map",
+ "worker 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "fft"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "seq-macro",
  "trace_holder",
  "type-map",
  "unroll",
- "worker",
+ "worker 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+]
+
+[[package]]
+name = "field"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "proc-macro2",
+ "quote",
+ "rand 0.9.4",
+ "serde",
 ]
 
 [[package]]
@@ -3781,12 +3960,13 @@ dependencies = [
 
 [[package]]
 name = "flate2"
-version = "1.1.9"
+version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "843fba2746e448b37e26a819579957415c8cef339bf08564fe8b7ddbd959573c"
+checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
- "miniz_oxide 0.8.9",
+ "miniz_oxide",
+ "zlib-rs",
 ]
 
 [[package]]
@@ -3886,12 +4066,27 @@ checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 [[package]]
 name = "full_statement_verifier"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "proof_fixtures",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde",
+ "serde_json",
+ "setups 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "sha3 0.12.0",
+ "verifier_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "full_statement_verifier"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
  "add_sub_lui_auipc_mop_verifier",
  "bigint_with_control_verifier",
  "blake2_with_compression_verifier",
- "common_constants",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "inits_and_teardowns_verifier",
  "jump_branch_slt_verifier",
  "keccak_special5_verifier",
@@ -3902,7 +4097,7 @@ dependencies = [
  "reduced_keccak",
  "shift_binary_csr_verifier",
  "unified_reduced_machine_verifier",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -4095,11 +4290,22 @@ dependencies = [
 
 [[package]]
 name = "gimli"
-version = "0.34.0"
+version = "0.32.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
+checksum = "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7"
 dependencies = [
+ "fallible-iterator",
  "stable_deref_trait",
+]
+
+[[package]]
+name = "gkr_eval_ir"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde",
 ]
 
 [[package]]
@@ -4109,31 +4315,214 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0cc23270f6e1808e30a928bdc84dea0b9b4136a8bc82338574f23baf47bbd280"
 
 [[package]]
-name = "gpu_prover"
+name = "gpu_circuit_prover"
 version = "0.1.0"
-source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
 dependencies = [
- "blake2s_u32",
- "cmake",
- "crossbeam-channel",
- "crossbeam-utils",
- "cs",
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "era_cudart",
+ "execution_prover",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "gpu_core",
+ "gpu_gkr",
+ "gpu_hash",
+ "gpu_native_build",
+ "gpu_ntt",
+ "gpu_prover_context",
+ "gpu_trace",
+ "gpu_whir",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "gpu_core"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "cc",
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "era_cudart",
  "era_cudart_sys",
- "fft",
- "field",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "gpu_native_build",
  "itertools 0.14.0",
  "log",
- "nvtx",
- "prover",
- "rayon",
- "riscv_transpiler",
- "setups",
- "trace_and_split",
- "transpose",
- "type-map",
- "verifier_common",
- "worker",
+]
+
+[[package]]
+name = "gpu_execution_prover"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "crossbeam-channel",
+ "crossbeam-utils",
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "era_cudart",
+ "era_cudart_sys",
+ "execution_prover",
+ "execution_prover_model",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "gpu_circuit_prover",
+ "gpu_core",
+ "gpu_gkr",
+ "gpu_prover_context",
+ "gpu_trace",
+ "itertools 0.14.0",
+ "log",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "setups 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "verifier_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "worker 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "gpu_gkr"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "era_cudart",
+ "era_cudart_sys",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "gkr_eval_ir",
+ "gpu_core",
+ "gpu_gkr_compiler",
+ "gpu_gkr_model",
+ "gpu_hash",
+ "gpu_native_build",
+ "gpu_ntt",
+ "gpu_ops",
+ "gpu_prover_context",
+ "gpu_trace",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "gpu_gkr_compiler"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "gkr_eval_ir",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "gpu_gkr_model"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "gpu_hash"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "era_cudart",
+ "era_cudart_sys",
+ "gpu_core",
+ "gpu_native_build",
+]
+
+[[package]]
+name = "gpu_native_build"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "cmake",
+ "era_cudart_sys",
+]
+
+[[package]]
+name = "gpu_ntt"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "era_cudart",
+ "era_cudart_sys",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "gpu_core",
+ "gpu_native_build",
+]
+
+[[package]]
+name = "gpu_ops"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "era_cudart",
+ "era_cudart_sys",
+ "gpu_core",
+ "gpu_native_build",
+]
+
+[[package]]
+name = "gpu_prover_context"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "era_cudart",
+ "era_cudart_sys",
+ "gpu_core",
+ "gpu_ntt",
+ "log",
+]
+
+[[package]]
+name = "gpu_trace"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "blake2s_u32 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "era_cudart",
+ "era_cudart_sys",
+ "execution_prover_model",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "gpu_core",
+ "gpu_hash",
+ "gpu_native_build",
+ "gpu_ntt",
+ "gpu_ops",
+ "gpu_prover_context",
+ "log",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "gpu_whir"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "era_cudart",
+ "era_cudart_sys",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "gpu_core",
+ "gpu_gkr",
+ "gpu_hash",
+ "gpu_native_build",
+ "gpu_ntt",
+ "gpu_ops",
+ "gpu_prover_context",
+ "gpu_trace",
+ "log",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
 ]
 
 [[package]]
@@ -4664,10 +5053,22 @@ dependencies = [
 [[package]]
 name = "inits_and_teardowns"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "inits_and_teardowns"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -4678,9 +5079,9 @@ name = "inits_and_teardowns_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -4885,10 +5286,20 @@ dependencies = [
 [[package]]
 name = "jump_branch_slt"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "jump_branch_slt"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -4899,16 +5310,15 @@ name = "jump_branch_slt_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
 name = "k256"
 version = "0.13.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6e3919bbaa2945715f0bb6d3934a173d1e9a59ac23767fbaaef277265a7411b"
+source = "git+https://github.com/syscoin/rustcrypto-elliptic-curves?rev=d4faa83d9e14fbc121a4b2aebebe632917a0c2a8#d4faa83d9e14fbc121a4b2aebebe632917a0c2a8"
 dependencies = [
  "cfg-if",
  "ecdsa 0.16.9",
@@ -4962,12 +5372,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "keccak_chi5"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "keccak_column_parity"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "keccak_special5"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
 name = "keccak_special5"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -4978,9 +5418,19 @@ name = "keccak_special5_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+]
+
+[[package]]
+name = "keccak_theta_rho"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
 ]
 
 [[package]]
@@ -5055,10 +5505,20 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 [[package]]
 name = "load_store_subword_only"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "load_store_subword_only"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -5069,9 +5529,19 @@ name = "load_store_subword_only_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+]
+
+[[package]]
+name = "load_store_word_only"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
 ]
 
 [[package]]
@@ -5079,8 +5549,8 @@ name = "load_store_word_only"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -5091,9 +5561,9 @@ name = "load_store_word_only_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -5215,17 +5685,7 @@ name = "miniz_nostd_compression"
 version = "0.1.0"
 dependencies = [
  "adler",
- "miniz_oxide 0.9.1",
-]
-
-[[package]]
-name = "miniz_oxide"
-version = "0.8.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
-dependencies = [
- "adler2",
- "simd-adler32",
+ "miniz_oxide",
 ]
 
 [[package]]
@@ -5235,6 +5695,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
+ "simd-adler32",
 ]
 
 [[package]]
@@ -5246,6 +5707,17 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mmap-io"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "033ea625e4736d207fc6fc3a8840ce1c84799abed241cc62c2fca29841397506"
+dependencies = [
+ "libc",
+ "log",
+ "parking_lot 0.12.5",
 ]
 
 [[package]]
@@ -5283,8 +5755,8 @@ name = "mul_div"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -5293,10 +5765,20 @@ dependencies = [
 [[package]]
 name = "mul_div_unsigned"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "mul_div_unsigned"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -5307,9 +5789,9 @@ name = "mul_div_unsigned_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -5317,9 +5799,9 @@ name = "mul_div_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -5359,6 +5841,15 @@ dependencies = [
  "libc",
  "memoffset",
  "pin-utils",
+]
+
+[[package]]
+name = "non_determinism_source"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
 ]
 
 [[package]]
@@ -5516,15 +6007,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nvtx"
-version = "1.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad2e855e8019f99e4b94ac33670eb4e4f570a2e044f3749a0b2c7f83b841e52c"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "nybbles"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5540,13 +6022,11 @@ dependencies = [
 
 [[package]]
 name = "object"
-version = "0.40.0"
+version = "0.37.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
+checksum = "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe"
 dependencies = [
- "flate2",
  "memchr",
- "ruzstd",
 ]
 
 [[package]]
@@ -5612,7 +6092,7 @@ dependencies = [
 name = "oracle_provider"
 version = "0.1.0"
 dependencies = [
- "riscv_transpiler",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "zk_ee",
 ]
 
@@ -5625,8 +6105,7 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 [[package]]
 name = "p256"
 version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9863ad85fa8f4460f9c48cb909d38a0d689dba1f6f6988a5e3e0d31071bcd4b"
+source = "git+https://github.com/syscoin/rustcrypto-elliptic-curves?rev=c2bc063f6e0ebc648c561a1e053424e26b59fc7e#c2bc063f6e0ebc648c561a1e053424e26b59fc7e"
 dependencies = [
  "ecdsa 0.16.9",
  "elliptic-curve 0.13.8",
@@ -5975,7 +6454,7 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c555a6e4eb7d4e158fcb028c835c3b8642206ddc279b5c6b202ef9a8bdb592f4"
 dependencies = [
- "crypto-bigint 0.7.12",
+ "crypto-bigint",
  "crypto-common 0.2.2",
  "ff 0.14.0",
  "rand_core 0.10.1",
@@ -5986,8 +6465,7 @@ dependencies = [
 [[package]]
 name = "primeorder"
 version = "0.13.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "353e1ca18966c16d9deb1c69278edbc5f194139612772bd9537af60ac231e1e6"
+source = "git+https://github.com/syscoin/rustcrypto-elliptic-curves?rev=d4faa83d9e14fbc121a4b2aebebe632917a0c2a8#d4faa83d9e14fbc121a4b2aebebe632917a0c2a8"
 dependencies = [
  "elliptic-curve 0.13.8",
 ]
@@ -6058,6 +6536,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "proc-macro-error-attr3"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e564d14133360e1ae169ffde5da25881b5fa47261665b8e5713c212c27799da"
+dependencies = [
+ "proc-macro2",
+ "quote",
+]
+
+[[package]]
 name = "proc-macro-error2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6070,12 +6558,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "proc-macro-error3"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f0d4471b3436c22106b21913b1dda531558918ae9b7ec55d58aa84b43552233"
+dependencies = [
+ "proc-macro-error-attr3",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8fd00f0bb2e90d81d1044c2b32617f68fcb9fa3bb7640c23e9c748e53fb30934"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "program_prover"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "execution_prover",
+ "full_statement_verifier 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde",
+ "serde_json",
+ "setups 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "trace_and_split 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "verifier_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "proof_fixtures"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "flate2",
+ "miniz_oxide",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6193,26 +6722,51 @@ dependencies = [
 [[package]]
 name = "prover"
 version = "0.1.0"
-source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
 dependencies = [
- "blake2s_u32",
- "common_constants",
- "cs",
- "fft",
- "field",
- "itertools 0.14.0",
- "non_determinism_source",
+ "blake2s_u32 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "fft 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "mmap-io",
+ "non_determinism_source 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "proc-macro2",
  "quote",
- "riscv_transpiler",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde",
+ "serde-big-array",
+ "serde_json",
+ "serde_with",
+ "sha3 0.12.0",
+ "transcript 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "unroll",
+ "worker 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "prover"
+version = "0.1.0"
+source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
+dependencies = [
+ "blake2s_u32 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "cs 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "fft 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "itertools 0.14.0",
+ "non_determinism_source 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "proc-macro2",
+ "quote",
+ "riscv_transpiler 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "seq-macro",
  "serde",
  "serde-big-array",
  "serde_json",
  "trace_holder",
- "transcript",
+ "transcript 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "worker",
+ "worker 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -6221,15 +6775,39 @@ version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
  "bincode 1.3.3",
- "common_constants",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "itertools 0.14.0",
- "prover",
- "riscv_transpiler",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
- "setups",
- "trace_and_split",
- "verifier_common",
+ "setups 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "trace_and_split 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+]
+
+[[package]]
+name = "prover_pipeline"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "clap 4.6.1",
+ "cpu_execution_prover",
+ "execution_prover",
+ "execution_prover_model",
+ "full_statement_verifier 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "gpu_execution_prover",
+ "log",
+ "program_prover",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde",
+ "serde_json",
+ "setups 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "sha3 0.12.0",
+ "verifier_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "worker 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
 ]
 
 [[package]]
@@ -7216,7 +7794,7 @@ version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
- "crypto-bigint 0.7.12",
+ "crypto-bigint",
  "hmac 0.13.0",
 ]
 
@@ -7302,10 +7880,43 @@ checksum = "68b59d645e392e041ad18f5e529ed13242d8405c66bb192f59703ea2137017d0"
 [[package]]
 name = "riscv_common"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "seq-macro",
+]
+
+[[package]]
+name = "riscv_common"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "seq-macro",
+]
+
+[[package]]
+name = "riscv_transpiler"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "addr2line",
+ "blake2s_u32 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "capstone",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "dynasmrt 5.1.0",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "inferno",
+ "keccak 0.1.6",
+ "object",
+ "rand 0.9.4",
+ "rayon",
+ "riscv_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "ruint",
+ "seq-macro",
+ "serde",
+ "serde-big-array",
+ "worker 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
 ]
 
 [[package]]
@@ -7313,22 +7924,19 @@ name = "riscv_transpiler"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "addr2line",
- "blake2s_u32",
+ "blake2s_u32 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "capstone",
- "common_constants",
- "cs",
- "dynasmrt",
- "field",
- "inferno",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "cs 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "dynasmrt 4.0.2",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "keccak 0.1.6",
- "object",
  "riscv-decode",
  "ruint",
  "seq-macro",
  "serde",
  "serde-big-array",
- "worker",
+ "worker 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -7529,15 +8137,6 @@ dependencies = [
  "quick-error",
  "tempfile",
  "wait-timeout",
-]
-
-[[package]]
-name = "ruzstd"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
-dependencies = [
- "twox-hash",
 ]
 
 [[package]]
@@ -7874,30 +8473,66 @@ dependencies = [
 [[package]]
 name = "setups"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "add_sub_lui_auipc_mop 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "bigint_with_control 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "blake2_g_function",
+ "blake2_with_compression 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "inits_and_teardowns 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "jump_branch_slt 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "keccak_chi5",
+ "keccak_column_parity",
+ "keccak_special5 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "keccak_theta_rho",
+ "load_store_subword_only 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "load_store_word_only 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "mul_div_unsigned 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "proc-macro2",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "quote",
+ "riscv_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde",
+ "serde-big-array",
+ "serde_json",
+ "shift_binary",
+ "unified_reduced_machine 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "unified_reduced_machine_2_22",
+ "unified_reduced_machine_proth120_2_21",
+ "unified_reduced_machine_proth120_2_22",
+ "verifier_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "setups"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "add_sub_lui_auipc_mop",
- "bigint_with_control",
- "blake2_with_compression",
+ "add_sub_lui_auipc_mop 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "bigint_with_control 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "blake2_with_compression 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "hex",
- "inits_and_teardowns",
- "jump_branch_slt",
- "keccak_special5",
- "load_store_subword_only",
- "load_store_word_only",
+ "inits_and_teardowns 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "jump_branch_slt 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "keccak_special5 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "load_store_subword_only 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "load_store_word_only 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "mul_div",
- "mul_div_unsigned",
+ "mul_div_unsigned 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "proc-macro2",
- "prover",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "quote",
- "riscv_transpiler",
+ "riscv_transpiler 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde-big-array",
  "serde_json",
  "sha3 0.10.9",
  "shift_binary_csr",
  "syn 2.0.117",
- "unified_reduced_machine",
+ "unified_reduced_machine 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -7954,6 +8589,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha3"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc9bad02c26382724b2d2692c6f179285e4b54eeecd7968f52a50059c3c11759"
+dependencies = [
+ "digest 0.11.3",
+ "keccak 0.2.0",
+ "sponge-cursor",
+]
+
+[[package]]
 name = "sha3-asm"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7973,12 +8619,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "shift_binary"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
 name = "shift_binary_csr"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
@@ -7989,9 +8645,9 @@ name = "shift_binary_csr_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -8142,6 +8798,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "sponge-cursor"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8165,12 +8827,6 @@ name = "str_stack"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f446288b699d66d0fd2e30d1cfe7869194312524b3b9252594868ed26ef056a"
-
-[[package]]
-name = "strength_reduce"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
 
 [[package]]
 name = "strsim"
@@ -8248,6 +8904,16 @@ checksum = "e665b8803e7b1d2a727f4023456bbbbe74da67099c585258af0ad9c5013b9b99"
 dependencies = [
  "proc-macro2",
  "quote",
+ "unicode-ident",
+]
+
+[[package]]
+name = "syn"
+version = "3.0.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+dependencies = [
+ "proc-macro2",
  "unicode-ident",
 ]
 
@@ -8341,10 +9007,10 @@ dependencies = [
  "cycle_marker",
  "execution_utils",
  "flate2",
- "full_statement_verifier",
+ "full_statement_verifier 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "hex",
  "rig",
- "riscv_transpiler",
+ "riscv_transpiler 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "zksync_os_tests_common",
 ]
@@ -8757,15 +9423,27 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 [[package]]
 name = "trace_and_split"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "setups 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "worker 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "trace_and_split"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
- "riscv_transpiler",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
- "setups",
- "worker",
+ "setups 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "worker 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -8773,8 +9451,8 @@ name = "trace_holder"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
- "worker",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "worker 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -8856,21 +9534,23 @@ dependencies = [
 [[package]]
 name = "transcript"
 version = "0.1.0"
-source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
 dependencies = [
- "blake2s_u32",
+ "blake2s_u32 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "sha3 0.12.0",
  "unroll",
- "worker",
+ "worker 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
 ]
 
 [[package]]
-name = "transpose"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ad61aed86bc3faea4300c7aee358b4c6d0c8d6ccc36524c96e4c92ccf26e77e"
+name = "transcript"
+version = "0.1.0"
+source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "num-integer",
- "strength_reduce",
+ "blake2s_u32 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "unroll",
+ "worker 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -8957,12 +9637,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "twox-hash"
-version = "2.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ea3136b675547379c4bd395ca6b938e5ad3c3d20fad76e7fe85f9e0d011419c"
-
-[[package]]
 name = "type-map"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8970,12 +9644,6 @@ checksum = "cb30dbbd9036155e74adad6812e9898d03ec374946234fbcebd5dfc7b9187b90"
 dependencies = [
  "rustc-hash",
 ]
-
-[[package]]
-name = "typed-arena"
-version = "2.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6af6ae20167a9ece4bcb41af5b80f8a1f1df981f6391189ce00fd257af04126a"
 
 [[package]]
 name = "typenum"
@@ -9050,13 +9718,56 @@ checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 [[package]]
 name = "unified_reduced_machine"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "unified_reduced_machine"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "common_constants",
- "prover",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
  "serde_json",
  "verifier_generator",
+]
+
+[[package]]
+name = "unified_reduced_machine_2_22"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "circuit_common",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "unified_reduced_machine 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "witness_eval_generator",
+]
+
+[[package]]
+name = "unified_reduced_machine_proth120_2_21"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde_json",
+]
+
+[[package]]
+name = "unified_reduced_machine_proth120_2_22"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "serde_json",
+ "unified_reduced_machine_proth120_2_21",
 ]
 
 [[package]]
@@ -9064,9 +9775,9 @@ name = "unified_reduced_machine_verifier"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "field",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
- "verifier_common",
+ "verifier_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
 ]
 
 [[package]]
@@ -9218,15 +9929,33 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "verifier_common"
 version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "blake2s_u32 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "non_determinism_source 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "proc-macro2",
+ "proof_fixtures",
+ "prover 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "quote",
+ "serde",
+ "serde_json",
+ "transcript 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+]
+
+[[package]]
+name = "verifier_common"
+version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
- "blake2s_u32",
- "cs",
- "field",
- "non_determinism_source",
- "prover",
+ "blake2s_u32 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "cs 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "non_determinism_source 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "serde",
- "transcript",
+ "transcript 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "unroll",
 ]
 
@@ -9236,7 +9965,7 @@ version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
  "proc-macro2",
- "prover",
+ "prover 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
  "quote",
  "serde",
  "serde_json",
@@ -9796,6 +10525,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "witness_eval_generator"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "cs 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "wnaf"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9805,6 +10547,15 @@ dependencies = [
  "group 0.14.0",
  "hybrid-array",
  "primefield",
+]
+
+[[package]]
+name = "worker"
+version = "0.1.0"
+source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
+dependencies = [
+ "num_cpus",
+ "rayon",
 ]
 
 [[package]]
@@ -10061,10 +10812,9 @@ name = "zksync_os_runner"
 version = "0.1.0"
 dependencies = [
  "airbender-host",
- "common_constants",
+ "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "cycle_marker",
  "log",
- "riscv_transpiler",
 ]
 
 [[package]]
@@ -10074,6 +10824,12 @@ dependencies = [
  "alloy",
  "zksync_os_interface",
 ]
+
+[[package]]
+name = "zlib-rs"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
 
 [[package]]
 name = "zmij"

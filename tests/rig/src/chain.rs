@@ -2028,7 +2028,10 @@ fn run_prover(input_words: &[u32]) {
 
     let result = prover.prove(input_words).expect("proving failed");
 
-    info!("block proved successfully in {} cycles", result.cycles);
+    info!(
+        "block proved successfully in {} cycles",
+        result.program_cycles
+    );
 }
 
 #[cfg(test)]
