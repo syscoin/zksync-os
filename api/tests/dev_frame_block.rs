@@ -336,6 +336,16 @@ fn run_ordinary_blocks() {
         let n = out.tx_results.len();
         assert!(out.tx_results[n - 2].is_err());
         let result = out.tx_results[n - 1].as_ref().unwrap();
+        if i == 1 {
+            use basic_bootloader::bootloader::constants::{
+                L2_TX_INTRINSIC_PUBDATA, LOCAL_OWNER_PUBDATA,
+            };
+            // The reverted call still commits the ownership rotation during validation.
+            assert_eq!(
+                result.pubdata_used,
+                L2_TX_INTRINSIC_PUBDATA + LOCAL_OWNER_PUBDATA
+            );
+        }
         assert_eq!(
             matches!(result.execution_result, ExecutionResult::Success(_)),
             i == 0,
