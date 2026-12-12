@@ -1,4 +1,6 @@
 pub mod contract_deployer_temp;
+#[cfg(feature = "dev-shrincs-verifier")]
+pub mod dev_shrincs_claim;
 #[cfg(feature = "fri_precompile")]
 pub mod fri_precompile;
 pub mod interop_commitment_leaf;

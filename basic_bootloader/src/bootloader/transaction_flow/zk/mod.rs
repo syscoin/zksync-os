@@ -204,6 +204,8 @@ where
     S::Metadata: ZkSpecificMetadata
         + BasicMetadata<S::IOTypes, TransactionMetadata = TxLevelMetadata<S::IOTypes>>,
 {
+    #[cfg(feature = "dev-frame-block")]
+    const LOCAL_FRAME_CALLS: bool = true;
     type TransactionContext = TxContextForPreAndPostProcessing<S>;
     type ExecutionBodyExtraData = Option<CachedPubdataInfo<S>>;
     type ExecutionResult<'a> = ZkTxResult<'a>;
@@ -422,6 +424,8 @@ where
             transaction.is_service(),
             system.get_chain_config().pubdata_content(),
         );
+        #[cfg(feature = "dev-frame-block")]
+        let intrinsic_pubdata = intrinsic_pubdata + transaction.local_owner_pubdata();
 
         // Pubdata for validation has been charged already,
         // we charge for the rest now.
@@ -903,6 +907,11 @@ where
             &resources_for_check,
             Some(context.validation_pubdata),
         )?;
+        #[cfg(feature = "dev-frame-block")]
+        let has_enough = has_enough
+            && transaction
+                .local_frame()
+                .is_none_or(|c| pubdata_used.saturating_mul(1530) <= c.send_limits[1]);
         if !has_enough {
             execution_result = execution_result.to_reverted();
             system_log!(system, "Not enough gas for pubdata after execution\n");

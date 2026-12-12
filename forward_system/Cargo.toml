@@ -37,6 +37,7 @@ strum_macros = { workspace = true }
 paste = { workspace = true }
 
 [features]
+dev-frame-block = ["basic_bootloader/dev-frame-block"]
 testing = ["zk_ee/testing", "evm_interpreter/testing", "basic_system/testing", "basic_bootloader/testing"]
 default = ["testing"]
 error_origins = ["zk_ee/error_origins"]

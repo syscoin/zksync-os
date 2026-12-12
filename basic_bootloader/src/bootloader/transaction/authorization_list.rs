@@ -136,6 +136,18 @@ where
         return Ok(false);
     };
 
+    #[cfg(feature = "dev-frame-block")]
+    if resources
+        .with_infinite_ergs(|r| super::rlp_encoded::dev_frame::local_profile_enabled(system, r))?
+        && !resources
+            .with_infinite_ergs(|r| {
+                super::rlp_encoded::dev_frame::installed_owner(system, r, &authority)
+            })?
+            .is_zero()
+    {
+        // EIP-7702 skips this authorization tuple and continues the transaction.
+        return Ok(false);
+    }
     // 4. Read authority account
     // Gas already charged in intrinsic
     let account_properties = resources.with_infinite_ergs(|inf_ergs| {

@@ -88,6 +88,9 @@ pub trait BasicTransactionFlow<S: SystemTypes>: Sized
 where
     S::IO: IOSubsystemExt,
 {
+    #[cfg(feature = "dev-frame-block")]
+    const LOCAL_FRAME_CALLS: bool = false;
+
     /// Context in which the transaction is executed.
     type TransactionContext: core::fmt::Debug;
 

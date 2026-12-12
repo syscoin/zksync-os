@@ -76,6 +76,22 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
         })
     }
 
+    #[cfg(feature = "dev-frame-block")]
+    pub(crate) fn local_frame(&self) -> Option<&dev_frame::VerifiedFrameClaim> {
+        match &self.inner {
+            RlpEncodedTxInner::LocalFrame(claim, _, _, _) => Some(claim),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "dev-frame-block")]
+    pub(crate) fn local_witness(&self) -> Option<&[u8]> {
+        match &self.inner {
+            RlpEncodedTxInner::LocalFrame(_, _, _, witness) => Some(witness),
+            _ => None,
+        }
+    }
+
     pub fn is_service(&self) -> bool {
         matches!(&self.inner, RlpEncodedTxInner::Service(_))
     }
@@ -137,6 +153,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(tx, _) => Some(tx.nonce),
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(tx, _) => Some(tx.nonce),
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(c, _, _, _) => Some(c.nonce),
             RlpEncodedTxInner::Service(_) => None,
         }
     }
@@ -152,6 +170,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(tx, _) => &tx.value,
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(tx, _) => &tx.value,
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(c, _, _, _) => &c.value,
             RlpEncodedTxInner::Service(_) => &U256::ZERO,
         }
     }
@@ -164,6 +184,10 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
         &mut self,
         resources: &mut R,
     ) -> Result<Bytes32, TxError> {
+        #[cfg(feature = "dev-frame-block")]
+        if let RlpEncodedTxInner::LocalFrame(c, _, _, _) = &self.inner {
+            return Ok(Bytes32::from_array(c.transaction_id));
+        }
         if self.tx_hash.is_none() {
             charge_keccak(self.buffer.len(), resources)?;
             let mut hasher = crypto::sha3::Keccak256::new();
@@ -187,6 +211,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(_, _) => EIP7702Tx::TX_TYPE,
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(_, _) => FriProofTx::TX_TYPE,
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(_, _, _, _) => 6,
             RlpEncodedTxInner::Service(_) => ServiceTx::TX_TYPE,
         }
     }
@@ -202,6 +228,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(tx, _) => tx.data,
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(tx, _) => tx.data,
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(_, data, _, _) => data,
             RlpEncodedTxInner::Service(tx) => tx.data,
         }
     }
@@ -215,6 +243,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(tx, _) => Some(tx.access_list),
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(tx, _) => Some(tx.access_list),
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(_, _, _, _) => None,
             RlpEncodedTxInner::Service(_) => None,
         }
     }
@@ -230,6 +260,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(tx, _) => Some(tx.access_list.iter()),
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(tx, _) => Some(tx.access_list.iter()),
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(_, _, _, _) => None,
             RlpEncodedTxInner::Service(_) => None,
         }
     }
@@ -271,6 +303,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(_, sig) => Some((sig.y_parity, sig.r, sig.s)),
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(_, sig) => Some((sig.y_parity, sig.r, sig.s)),
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(_, _, _, _) => None,
             RlpEncodedTxInner::Service(_) => None,
         }
     }
@@ -305,6 +339,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(tx, _) => tx.gas_limit,
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(tx, _) => tx.gas_limit,
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(c, _, _, _) => c.max_gas,
             RlpEncodedTxInner::Service(_) => MAX_TX_GAS_LIMIT,
         }
     }
@@ -327,6 +363,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(tx, _) => Some(B160::from_be_bytes(*tx.to)),
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(tx, _) => Some(B160::from_be_bytes(*tx.to)),
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(c, _, _, _) => Some(B160::from_be_bytes(c.recipient)),
             RlpEncodedTxInner::Service(tx) => Some(B160::from_be_bytes(*tx.to)),
         }
     }
@@ -342,6 +380,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(tx, _) => &tx.max_fee_per_gas,
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(tx, _) => &tx.max_fee_per_gas,
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(_, _, unit_cap, _) => unit_cap,
             RlpEncodedTxInner::Service(_) => &U256::ZERO,
         }
     }
@@ -355,6 +395,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(tx, _) => Some(&tx.max_priority_fee_per_gas),
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(tx, _) => Some(&tx.max_priority_fee_per_gas),
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(c, _, _, _) => Some(&c.priority_fee),
             RlpEncodedTxInner::Service(_) => None,
         }
     }
@@ -368,6 +410,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(_, _) => None,
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(_, _) => None,
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(_, _, _, _) => None,
             RlpEncodedTxInner::Service(_) => None,
         }
     }
@@ -381,6 +425,8 @@ impl<A: Allocator> RlpEncodedTransaction<A> {
             RlpEncodedTxInner::EIP7702(_, _) => None,
             #[cfg(feature = "fri_precompile")]
             RlpEncodedTxInner::FriProof(_, _) => None,
+            #[cfg(feature = "dev-frame-block")]
+            RlpEncodedTxInner::LocalFrame(_, _, _, _) => None,
             RlpEncodedTxInner::Service(_) => None,
         }
     }

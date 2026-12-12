@@ -180,11 +180,29 @@ where
             is_service: transaction.is_service(),
             free_native: native_per_gas == 0,
         });
+    #[cfg(feature = "dev-frame-block")]
+    let (intrinsic_gas, intrinsic_computational_native) = match transaction.local_frame() {
+        Some(claim) => (
+            intrinsic_gas.max(claim.max_gas - claim.send_limits[0]),
+            intrinsic_computational_native.saturating_add(LOCAL_CLAIM_NATIVE),
+        ),
+        None => (intrinsic_gas, intrinsic_computational_native),
+    };
+    #[cfg(feature = "dev-frame-block")]
+    let intrinsic_computational_native = if system.get_chain_id() == 31337 {
+        intrinsic_computational_native
+            .saturating_add(LOCAL_OWNER_PROBE_NATIVE.saturating_mul(2 + 2 * authorization_list_num))
+    } else {
+        intrinsic_computational_native
+    };
     let intrinsic_pubdata = calculate_l2_tx_intrinsic_pubdata(
         authorization_list_num,
         transaction.is_service(),
         system.get_chain_config().pubdata_content(),
     );
+
+    #[cfg(feature = "dev-frame-block")]
+    let intrinsic_pubdata = intrinsic_pubdata + transaction.local_owner_pubdata();
 
     // Materialize the tx's resource budget and charge the intrinsic overheads.
     // Underflow on any of the charges surfaces as a validation error
@@ -215,6 +233,28 @@ where
     // consumption is recovered by subtracting the residual from the initial
     // FORMAL_INFINITE value.
     let mut intrinsic_resources = S::Resources::FORMAL_INFINITE;
+    #[cfg(feature = "dev-frame-block")]
+    let profile_enabled = intrinsic_resources.with_infinite_ergs(|r| {
+        crate::bootloader::transaction::rlp_encoded::dev_frame::local_profile_enabled(system, r)
+    })?;
+    #[cfg(feature = "dev-frame-block")]
+    if transaction.local_frame().is_some() && !profile_enabled {
+        return Err(InvalidTransaction::InvalidEncoding.into());
+    }
+    #[cfg(feature = "dev-frame-block")]
+    if let Transaction::Rlp(tx) = &*transaction {
+        if let (Some(claim), Some(witness)) = (tx.local_frame(), tx.local_witness()) {
+            intrinsic_resources.charge(&Resources::from_native(
+                <<S as SystemTypes>::Resources as Resources>::Native::from_computational(
+                    LOCAL_CLAIM_NATIVE,
+                ),
+            ))?;
+            crate::bootloader::transaction::rlp_encoded::dev_frame::authenticate_witness(
+                claim, witness,
+            )
+            .map_err(|_| InvalidTransaction::InvalidEncoding)?;
+        }
+    }
 
     // There are 2 things that are done outside the tx flow, but we still need to charge the user for them
     // 1. Calldata copying
@@ -335,6 +375,57 @@ where
                 .with_nominal_token_balance(),
         )
     })?;
+
+    #[cfg(feature = "dev-frame-block")]
+    let installed = if profile_enabled {
+        intrinsic_resources.with_infinite_ergs(|r| {
+            crate::bootloader::transaction::rlp_encoded::dev_frame::installed_owner(
+                system, r, &from,
+            )
+        })?
+    } else {
+        Bytes32::ZERO
+    };
+    #[cfg(feature = "dev-frame-block")]
+    if !Config::SIMULATION && !installed.is_zero() && transaction.local_frame().is_none() {
+        return Err(InvalidTransaction::InvalidEncoding.into());
+    }
+    #[cfg(feature = "dev-frame-block")]
+    if let Some(claim) = transaction.local_frame() {
+        use crate::bootloader::transaction::rlp_encoded::dev_frame::{
+            check_verified_authorization, dev_commitment_slot, SimulatedAccount,
+        };
+        let invalid = || TxError::Validation(InvalidTransaction::InvalidEncoding);
+        if claim.sender[..18] == [0; 18] || claim.recipient[..18] == [0; 18] {
+            return Err(invalid());
+        }
+        let slot = dev_commitment_slot(&claim.sender);
+        let account = SimulatedAccount {
+            address: from.to_be_bytes(),
+            nonce: originator_account_data.nonce.0,
+            rotation: originator_account_data.nonce.0,
+            balance: originator_account_data.nominal_token_balance.0,
+            has_code: originator_account_data.has_bytecode()
+                || originator_account_data.is_delegated.0,
+            installed_key: (!installed.is_zero()).then_some(installed.as_u8_array()),
+        };
+        let auth = check_verified_authorization(
+            claim.clone(),
+            system.get_chain_id(),
+            system.get_eip1559_basefee(),
+            &account,
+        )
+        .map_err(|_| invalid())?;
+        intrinsic_resources.with_infinite_ergs(|resources| {
+            system.io.storage_write::<false>(
+                ExecutionEnvironmentType::NoEE,
+                resources,
+                &BOOTLOADER_FORMAL_ADDRESS,
+                &slot,
+                &Bytes32::from_array(auth.next_commitment),
+            )
+        })?;
+    }
 
     // EIP-3607: Reject transactions from senders with deployed code modulo delegations
     // We skip it for simulation to allow simulate calls between contracts
