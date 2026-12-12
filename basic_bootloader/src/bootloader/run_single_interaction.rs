@@ -211,10 +211,12 @@ where
         if frame.execution_limit < 100 + 250_000 {
             return Ok(false);
         }
+        #[cfg(feature = "zksys-5757")]
+        let native = system_hooks::call_hooks::dev_shrincs_claim::claim_native_cost(witness);
+        #[cfg(not(feature = "zksys-5757"))]
+        let native = crate::bootloader::constants::LOCAL_CLAIM_NATIVE;
         resources.charge(&S::Resources::from_native(
-            <S::Resources as Resources>::Native::from_computational(
-                crate::bootloader::constants::LOCAL_CLAIM_NATIVE,
-            ),
+            <S::Resources as Resources>::Native::from_computational(native),
         ))?;
         let default_digest;
         let digest = if claim[32..] == [0; 32] {
