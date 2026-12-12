@@ -202,12 +202,33 @@ where
     );
 
     #[cfg(feature = "dev-frame-block")]
-    let intrinsic_pubdata = intrinsic_pubdata
-        + if transaction.local_frame().is_some() {
-            LOCAL_OWNER_PUBDATA
-        } else {
-            0
-        };
+    let intrinsic_pubdata = intrinsic_pubdata + transaction.local_owner_pubdata();
+
+    #[cfg(feature = "dev-frame-vm")]
+    let synthetic_tank = if Config::SIMULATION
+        && gas_price != U256::ZERO
+        && !transaction.is_service()
+        && matches!(transaction.tx_type(), 0x00..=0x02)
+        && blob_versioned_hashes_num == 0
+    {
+        system.simulation_fee_tank
+    } else {
+        None
+    };
+    #[cfg(feature = "dev-frame-vm")]
+    let synthetic_estimate_pubdata = if synthetic_tank.is_some() {
+        super::SYNTHETIC_TANK_INTRINSIC_PUBDATA
+    } else {
+        0
+    };
+    #[cfg(feature = "dev-frame-vm")]
+    let intrinsic_pubdata = intrinsic_pubdata + synthetic_estimate_pubdata;
+    #[cfg(feature = "dev-frame-vm")]
+    let intrinsic_computational_native = if synthetic_tank.is_some() {
+        intrinsic_computational_native + super::SYNTHETIC_TANK_INTRINSIC_NATIVE
+    } else {
+        intrinsic_computational_native
+    };
 
     // Materialize the tx's resource budget and charge the intrinsic overheads.
     // Underflow on any of the charges surfaces as a validation error
@@ -553,7 +574,51 @@ where
             InvalidTransaction::OverflowPaymentInTransaction,
         ));
     };
-    if total_required_balance > originator_account_data.nominal_token_balance.0 {
+    #[cfg(feature = "dev-frame-vm")]
+    let synthetic_estimate_tank = if let Some(tank) = synthetic_tank {
+        use zk_ee::system::frame_context::fee_tank::{
+            FrameFeeBalances, FrameFeeFundingError, FrameFeeReservation, FrameFeeTank,
+        };
+        let full_upfront = gas_price
+            .checked_mul(U256::from(tx_gas_limit))
+            .ok_or(InvalidTransaction::OverflowPaymentInTransaction)?;
+        let payer_slot =
+            FrameFeeTank::credit_slot::<S>(from, &mut intrinsic_resources, system.get_allocator())?;
+        let (credit, total) =
+            tank.quote::<S>(&mut system.io, &mut intrinsic_resources, &payer_slot)?;
+        let balances = FrameFeeBalances {
+            native_sys: originator_account_data.nominal_token_balance.0,
+            tank: Some((credit, total)),
+        };
+        match balances.reserve(*transaction.value(), full_upfront) {
+            Ok(FrameFeeReservation::Tank {
+                remaining_credit, ..
+            }) => Some(super::SyntheticEstimateTank {
+                tank,
+                payer_slot,
+                before: credit,
+                after: remaining_credit,
+            }),
+            Ok(FrameFeeReservation::Native { .. }) => None,
+            Err(FrameFeeFundingError::InvalidTank(_)) => {
+                return Err(internal_error!("invalid fixture tank liabilities").into())
+            }
+            Err(_) => {
+                return Err(InvalidTransaction::LackOfFundForMaxFee {
+                    fee: total_required_balance,
+                    balance: originator_account_data.nominal_token_balance.0,
+                }
+                .into())
+            }
+        }
+    } else {
+        None
+    };
+    #[cfg(feature = "dev-frame-vm")]
+    let pay_native = synthetic_estimate_tank.is_none();
+    #[cfg(not(feature = "dev-frame-vm"))]
+    let pay_native = true;
+    if pay_native && total_required_balance > originator_account_data.nominal_token_balance.0 {
         return Err(TxError::Validation(
             InvalidTransaction::LackOfFundForMaxFee {
                 fee: total_required_balance,
@@ -610,6 +675,10 @@ where
     Ok(TxContextForPreAndPostProcessing {
         resources: tx_resources,
         fee_to_prepay,
+        #[cfg(feature = "dev-frame-vm")]
+        synthetic_estimate_tank,
+        #[cfg(feature = "dev-frame-vm")]
+        synthetic_estimate_pubdata,
         gas_price,
         minimal_ergs_to_charge: Ergs(minimal_gas_used.saturating_mul(ERGS_PER_GAS)),
         originator_nonce_to_use: old_nonce,

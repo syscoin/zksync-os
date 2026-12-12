@@ -104,6 +104,46 @@ impl RunBlockForward {
     }
 }
 
+#[cfg(feature = "dev-frame-vm")]
+impl RunBlockForward {
+    /// Forward-only adapter for a trusted, non-persisting estimate fixture.
+    /// It accepts the same call envelope and tracer/validator types as the
+    /// standard RPC simulator, and never publishes synthetic state updates.
+    pub fn simulate_tx_with_synthetic_estimate_tank<
+        Storage: ReadStorage,
+        PreimgSrc: PreimageSource,
+        Tracer: AnyTracer,
+        Validator: AnyTxValidator,
+        BlockContext: AnyBlockContext,
+    >(
+        &self,
+        config: ChainConfig,
+        transaction: EncodedTx,
+        block_context: BlockContext,
+        storage: Storage,
+        preimage_source: PreimgSrc,
+        tracer: &mut Tracer,
+        validator: &mut Validator,
+        tank: alloy::primitives::Address,
+    ) -> Result<TxResult, ForwardSubsystemError> {
+        let evm_tracer = tracer.as_evm().expect("only EVM tracers are supported");
+        let evm_tx_validator = validator
+            .as_evm()
+            .expect("only EVM validators are supported");
+        super::simulate_tx_with_synthetic_estimate_tank(
+            config,
+            transaction,
+            BlockMetadataFromOracle::from_interface(block_context),
+            storage,
+            preimage_source,
+            &mut TracerWrapped(evm_tracer),
+            &mut ValidatorWrapped(evm_tx_validator),
+            ruint::aliases::B160::from_be_bytes(tank.0 .0),
+        )
+        .map(|mut result| result.tx_results.remove(0))
+    }
+}
+
 impl SimulateTx for RunBlockForward {
     type Config = ChainConfig;
     type Error = ForwardSubsystemError;

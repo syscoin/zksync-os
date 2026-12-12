@@ -88,6 +88,9 @@ pub struct System<S: SystemTypes> {
     #[cfg(feature = "dev-frame-vm")]
     pub frame_transaction:
         Option<alloc::boxed::Box<frame_context::FrameContext<S::Allocator>, S::Allocator>>,
+    /// Only bound by the non-persisting gas-estimate fixture entry point.
+    #[cfg(feature = "dev-frame-vm")]
+    pub simulation_fee_tank: Option<frame_context::fee_tank::FrameFeeTank>,
     pub io: S::IO,
     pub metadata: S::Metadata,
     allocator: S::Allocator,
@@ -323,6 +326,8 @@ where
         let system = Self {
             #[cfg(feature = "dev-frame-vm")]
             frame_transaction: None,
+            #[cfg(feature = "dev-frame-vm")]
+            simulation_fee_tank: None,
             io,
             metadata,
             allocator: S::Allocator::default(),

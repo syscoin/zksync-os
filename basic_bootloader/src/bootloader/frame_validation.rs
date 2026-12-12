@@ -7,9 +7,12 @@ use crate::bootloader::transaction::rlp_encoded::frame_wire::{
 };
 use alloc::vec::Vec;
 pub use body::RehearsedExecution;
-use zk_ee::system::frame_context::{FrameAuthority, FrameContext, FrameInput, FrameReceipt};
+use zk_ee::system::frame_context::{
+    fee_tank::FrameFeeTank, FrameAuthority, FrameContext, FrameInput, FrameReceipt,
+};
 use zk_ee::system::{AccountDataRequest, CallModifier, Ergs, IOSubsystem, Resource, Resources};
 use zk_ee::types_config::TryIntoLowAddress;
+use zk_ee::utils::Bytes32;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct VerifiedFeeReservation {
@@ -18,6 +21,7 @@ pub struct VerifiedFeeReservation {
     pub balance_after_reservation: U256,
     pub reserved: U256,
     pub paying_frame: usize,
+    pub(super) tank_payer_slot: Option<Bytes32>,
 }
 
 impl<S: EthereumLikeTypes, F: BasicTransactionFlow<S>> BasicBootloader<S, F>
@@ -36,7 +40,7 @@ where
         validator: &mut impl TxValidator<S>,
     ) -> Result<Option<VerifiedFeeReservation>, BootloaderSubsystemError> {
         Ok(Self::run_contract_frames::<false, false>(
-            system, hooks, memories, envelope, resources, tracer, validator,
+            system, hooks, memories, envelope, resources, tracer, validator, None,
         )?
         .map(|(reservation, _)| reservation))
     }
@@ -53,7 +57,35 @@ where
         validator: &mut impl TxValidator<S>,
     ) -> Result<Option<RehearsedExecution>, BootloaderSubsystemError> {
         Ok(Self::run_contract_frames::<true, false>(
-            system, hooks, memories, envelope, resources, tracer, validator,
+            system, hooks, memories, envelope, resources, tracer, validator, None,
+        )?
+        .and_then(|(_, execution)| execution))
+    }
+
+    /// Runs the same VM approval/body path with a synthetic tank binding in a
+    /// disposable journal. This method cannot insert a transaction into a block.
+    pub fn rehearse_contract_execution_with_synthetic_tank(
+        system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
+        memories: RunnerMemoryBuffers<'_>,
+        envelope: &ValidatedFrames<'_, '_>,
+        resources: &mut S::Resources,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+        tank_address: B160,
+    ) -> Result<Option<RehearsedExecution>, BootloaderSubsystemError> {
+        if tank_address == B160::ZERO {
+            return Ok(None);
+        }
+        Ok(Self::run_contract_frames::<true, false>(
+            system,
+            hooks,
+            memories,
+            envelope,
+            resources,
+            tracer,
+            validator,
+            Some(FrameFeeTank(tank_address)),
         )?
         .and_then(|(_, execution)| execution))
     }
@@ -66,6 +98,7 @@ where
         resources: &mut S::Resources,
         tracer: &mut impl Tracer<S>,
         validator: &mut impl TxValidator<S>,
+        fee_tank: Option<FrameFeeTank>,
     ) -> Result<
         Option<(VerifiedFeeReservation, Option<RehearsedExecution>)>,
         BootloaderSubsystemError,
@@ -115,6 +148,7 @@ where
             current: 0,
             verified_claims: Vec::with_capacity_in(proof_count, alloc.clone()),
             authority: FrameAuthority::default(),
+            fee_tank,
             storage: zk_ee::system::frame_context::FrameStorage::new(alloc.clone()),
         };
         // Validation failure always unwinds the complete transaction, including factory deployment.
@@ -279,13 +313,20 @@ where
                     state: frame.state_limit - ctx.authority.state_gas_left,
                 });
                 if let Some(payer) = ctx.authority.payer {
-                    let balance = resources.with_infinite_ergs(|r| {
-                        system.io.get_nominal_token_balance(
-                            ExecutionEnvironmentType::NoEE,
-                            r,
-                            &payer,
-                        )
-                    })?;
+                    let tank_payer_slot = ctx.authority.tank_payer_slot;
+                    let balance = if let Some(slot) = tank_payer_slot {
+                        fee_tank
+                            .ok_or_else(|| zk_ee::internal_error!("missing approved fee tank"))?
+                            .read::<S>(&mut system.io, resources, &slot)?
+                    } else {
+                        resources.with_infinite_ergs(|r| {
+                            system.io.get_nominal_token_balance(
+                                ExecutionEnvironmentType::NoEE,
+                                r,
+                                &payer,
+                            )
+                        })?
+                    };
                     let nonce = resources.with_infinite_ergs(|r| {
                         system
                             .io
@@ -297,6 +338,7 @@ where
                         balance_after_reservation: balance,
                         reserved: fee.max_cost,
                         paying_frame: index,
+                        tank_payer_slot,
                     };
                     let executed = if COMPLETE {
                         let Some(trial) = Self::execute_paid_contract_body(

@@ -78,12 +78,75 @@ where
     /// input pass `ChainConfig::default()`.
     ///
     pub fn run_prepared<Config: BasicBootloaderExecutionConfig>(
+        oracle: <S::IO as IOSubsystemExt>::IOOracle,
+        batch_data_keeper: &mut S::BatchDataKeeper,
+        result_keeper: &mut impl ResultKeeperExt<S::IOTypes, BlockHeader = S::BlockHeader>,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+        chain_config: ChainConfig,
+    ) -> Result<
+        <<S as BasicSTF>::PostTxLoopOp as PostTxLoopOp<S>>::PostTxLoopOpResult,
+        BootloaderSubsystemError,
+    >
+    where
+        S::IO: IOSubsystemExt,
+    {
+        Self::run_prepared_inner::<Config>(
+            oracle,
+            batch_data_keeper,
+            result_keeper,
+            tracer,
+            validator,
+            chain_config,
+            #[cfg(feature = "dev-frame-vm")]
+            None,
+        )
+    }
+
+    /// Forward-only rehearsal. No network configuration or transaction
+    /// request can select the synthetic address through the ordinary entry.
+    #[cfg(feature = "dev-frame-vm")]
+    pub fn run_prepared_with_synthetic_estimate_tank<Config: BasicBootloaderExecutionConfig>(
+        oracle: <S::IO as IOSubsystemExt>::IOOracle,
+        batch_data_keeper: &mut S::BatchDataKeeper,
+        result_keeper: &mut impl ResultKeeperExt<S::IOTypes, BlockHeader = S::BlockHeader>,
+        tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
+        chain_config: ChainConfig,
+        tank: ruint::aliases::B160,
+    ) -> Result<
+        <<S as BasicSTF>::PostTxLoopOp as PostTxLoopOp<S>>::PostTxLoopOpResult,
+        BootloaderSubsystemError,
+    >
+    where
+        S::IO: IOSubsystemExt,
+    {
+        if !Config::SIMULATION || tank == ruint::aliases::B160::ZERO {
+            return Err(
+                zk_ee::internal_error!("fee tank fixture requires read-only simulation").into(),
+            );
+        }
+        Self::run_prepared_inner::<Config>(
+            oracle,
+            batch_data_keeper,
+            result_keeper,
+            tracer,
+            validator,
+            chain_config,
+            Some(zk_ee::system::frame_context::fee_tank::FrameFeeTank(tank)),
+        )
+    }
+
+    fn run_prepared_inner<Config: BasicBootloaderExecutionConfig>(
         mut oracle: <S::IO as IOSubsystemExt>::IOOracle,
         batch_data_keeper: &mut S::BatchDataKeeper,
         result_keeper: &mut impl ResultKeeperExt<S::IOTypes, BlockHeader = S::BlockHeader>,
         tracer: &mut impl Tracer<S>,
         validator: &mut impl TxValidator<S>,
         chain_config: ChainConfig,
+        #[cfg(feature = "dev-frame-vm")] simulation_fee_tank: Option<
+            zk_ee::system::frame_context::fee_tank::FrameFeeTank,
+        >,
     ) -> Result<
         <<S as BasicSTF>::PostTxLoopOp as PostTxLoopOp<S>>::PostTxLoopOpResult,
         BootloaderSubsystemError,
@@ -102,6 +165,10 @@ where
         )?;
 
         let mut system: System<S> = System::init_from_metadata_and_oracle(metadata, oracle)?;
+        #[cfg(feature = "dev-frame-vm")]
+        {
+            system.simulation_fee_tank = simulation_fee_tank;
+        }
         let mut system_functions = HooksStorage::new_in(system.get_allocator());
 
         <S::PostSystemInitOp as PostSystemInitOp<S>>::post_init_op::<Config>(

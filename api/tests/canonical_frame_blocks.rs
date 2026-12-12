@@ -272,6 +272,32 @@ fn run(reference: &str) {
             vec![(accepted, expected_receipt)],
             "transaction {i}"
         );
+        let [(fee_index, fee_hash, fee)] = out.frame_fee_payments.as_slice() else {
+            panic!("exactly one included canonical frame fee is required");
+        };
+        assert_eq!(*fee_index, accepted);
+        assert_eq!(fee_hash.0, tx.transaction_hash());
+        assert_eq!(fee.payer(), sender);
+        assert_eq!(
+            fee.asset(),
+            zksync_os_api::frame_receipt::FrameFeeAsset::NativeSys
+        );
+        let format = tx.validate_static().unwrap();
+        assert_eq!(
+            fee.reserved(),
+            format
+                .fee_budget(context.eip1559_basefee, context.blob_fee)
+                .unwrap()
+                .max_cost
+        );
+        assert_eq!(fee.reserved(), fee.base() + fee.tip() + fee.refund());
+        let used_gas = out.tx_results[accepted].as_ref().unwrap().gas_used;
+        assert_eq!(
+            fee.base() + fee.tip(),
+            format
+                .charged_fee(used_gas, context.eip1559_basefee, context.blob_fee)
+                .unwrap()
+        );
         assert_eq!(
             U256::from(out.header.gas_used),
             number(v["headerGasUsed"].as_str().unwrap())

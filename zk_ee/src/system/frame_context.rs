@@ -1,5 +1,6 @@
 //! Transaction-local data visible to EIP-8141 instructions.
 
+pub mod fee_tank;
 mod storage;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
@@ -31,6 +32,8 @@ pub struct FrameReceipt {
 pub struct FrameAuthority {
     pub sender_approved: bool,
     pub payer: Option<B160>,
+    // Snapshot with the approval so a reverted prefix cannot retain a fee source.
+    pub tank_payer_slot: Option<crate::utils::Bytes32>,
     pub state_gas_left: u64,
 }
 
@@ -48,6 +51,7 @@ pub struct FrameContext<A: Allocator + Clone> {
     // A tuple enters the context only after the corresponding verifier succeeded.
     pub verified_claims: Vec<(U256, U256, U256), A>,
     pub authority: FrameAuthority,
+    pub fee_tank: Option<fee_tank::FrameFeeTank>,
     pub storage: FrameStorage<A>,
 }
 

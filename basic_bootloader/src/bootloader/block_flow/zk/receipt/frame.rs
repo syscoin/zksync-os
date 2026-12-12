@@ -286,11 +286,54 @@ impl ValidatedFrames<'_, '_> {
     }
 }
 
+/// The asset actually reserved by the approved payer. This is a host
+/// observation, not a field in the EIP-8141 receipt or its committed leaf.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameFeeAsset {
+    NativeSys,
+    PrepaidZkSys { tank: B160 },
+}
+
+/// Exact paid fee breakdown from the VM's reservation and settlement path.
+/// Neither application storage writes nor a quote from a later state can
+/// substitute for this observation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObservedFrameFee {
+    pub(crate) asset: FrameFeeAsset,
+    pub(crate) payer: B160,
+    pub(crate) reserved: U256,
+    pub(crate) base: U256,
+    pub(crate) tip: U256,
+    pub(crate) refund: U256,
+}
+
+impl ObservedFrameFee {
+    pub fn asset(&self) -> FrameFeeAsset {
+        self.asset
+    }
+    pub fn payer(&self) -> B160 {
+        self.payer
+    }
+    pub fn reserved(&self) -> U256 {
+        self.reserved
+    }
+    pub fn base(&self) -> U256 {
+        self.base
+    }
+    pub fn tip(&self) -> U256 {
+        self.tip
+    }
+    pub fn refund(&self) -> U256 {
+        self.refund
+    }
+}
+
 /// Produced only after the selected canonical frame executor finishes all journals.
 /// The enclosing block adds cumulative gas and the final ordered event stream.
 #[derive(Debug)]
 pub struct ExecutedFrames {
     pub payer: B160,
+    pub observed_fee: ObservedFrameFee,
     pub results: ArrayVec<FrameResult, MAX_FRAMES>,
     pub block_execution_gas: u64,
     pub state_gas: u64,

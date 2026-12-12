@@ -531,6 +531,40 @@ impl<
         const PROOF_ENV: bool,
     > IOSubsystemExt for FullIO<A, R, P, SF, N, O, M, PROOF_ENV>
 {
+    // SYSCOIN: Expose the narrow fee-ledger path only on the bootloader/system
+    // extension trait, never on the user-facing IOSubsystem trait.
+    fn fee_ledger_storage_read(
+        &mut self,
+        resources: &mut Self::Resources,
+        address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
+        key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageValue, SystemError> {
+        self.storage
+            .fee_ledger_storage_read(resources, address, key, &mut self.oracle)
+    }
+
+    // SYSCOIN: Expected-current comparison makes all bootloader ledger writes
+    // fail closed; only precharge opts into EVM-original rebasing.
+    fn fee_ledger_storage_write(
+        &mut self,
+        resources: &mut Self::Resources,
+        address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
+        key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+        expected_current: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+        new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+        rebase_evm_original: bool,
+    ) -> Result<(), SystemError> {
+        self.storage.fee_ledger_storage_write(
+            resources,
+            address,
+            key,
+            expected_current,
+            new_value,
+            rebase_evm_original,
+            &mut self.oracle,
+        )
+    }
+
     type IOOracle = O;
 
     fn init_from_oracle(mut oracle: Self::IOOracle) -> Result<Self, InternalError> {

@@ -112,6 +112,8 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
             other => return other,
         }
         let _ = self.stack.pop_1()?;
+        let coinbase = system.get_coinbase();
+        let allocator = system.get_allocator();
         let ctx = system
             .frame_transaction
             .as_mut()
@@ -127,7 +129,7 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
                     .io
                     .get_nominal_token_balance(ExecutionEnvironmentType::NoEE, r, &payer)
             })?;
-            if balance < ctx.max_cost {
+            if (ctx.fee_tank.is_none() || ctx.max_cost == Word::ZERO) && balance < ctx.max_cost {
                 self.returndata_location = 0..0;
                 return Err(EvmError::Revert.into());
             }
@@ -146,6 +148,58 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
                 self.returndata_location = 0..0;
                 return Err(EvmError::Revert.into());
             }
+            use zk_ee::system::frame_context::fee_tank::{
+                FrameFeeBalances, FrameFeeFundingError, FrameFeeReservation, FrameFeeTank,
+                TANK_STATE_GAS_PER_DIFF,
+            };
+            // The fixture path uses the signed value across application
+            // frames as an upfront native-only obligation, even if sponsored.
+            let mut paid_from_tank = None;
+            let mut tank_state_gas = 0;
+            if let Some(tank) = ctx.fee_tank.filter(|_| ctx.max_cost != Word::ZERO) {
+                let value = ctx.frames[ctx.current + 1..]
+                    .iter()
+                    .try_fold(Word::ZERO, |sum, f| sum.checked_add(f.value))
+                    .ok_or(EvmError::OutOfGas)?;
+                if sender.nominal_token_balance.0 < value {
+                    self.returndata_location = 0..0;
+                    return Err(EvmError::Revert.into());
+                }
+                let resources = &mut self.gas.resources;
+                let slot = FrameFeeTank::credit_slot::<S>(payer, resources, allocator)?;
+                let (credit, total) = tank.quote::<S>(&mut system.io, resources, &slot)?;
+                let selected = FrameFeeBalances {
+                    native_sys: balance,
+                    tank: Some((credit, total)),
+                }
+                .reserve(
+                    if payer == ctx.sender {
+                        value
+                    } else {
+                        Word::ZERO
+                    },
+                    ctx.max_cost,
+                );
+                match selected {
+                    Ok(FrameFeeReservation::Tank {
+                        remaining_credit, ..
+                    }) => {
+                        // At most payer, total, and one distinct tip slot. Never
+                        // let the application spend the fee lane's state budget.
+                        let separate_tip = payer != coinbase && ctx.priority != Word::ZERO;
+                        tank_state_gas = (2 + u64::from(separate_tip)) * TANK_STATE_GAS_PER_DIFF;
+                        paid_from_tank = Some((tank, slot, credit, remaining_credit));
+                    }
+                    Ok(FrameFeeReservation::Native { .. }) => (),
+                    Err(FrameFeeFundingError::InvalidTank(_)) => {
+                        return Err(zk_ee::internal_error!("invalid tank liabilities").into())
+                    }
+                    Err(_) => {
+                        self.returndata_location = 0..0;
+                        return Err(EvmError::Revert.into());
+                    }
+                }
+            }
             let new_account = sender.nonce.0 == 0
                 && sender.nominal_token_balance.0 == Word::ZERO
                 && sender.observable_bytecode_len.0 == 0;
@@ -153,7 +207,7 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
             let remaining = ctx
                 .authority
                 .state_gas_left
-                .checked_sub(creation_gas)
+                .checked_sub(creation_gas + tank_state_gas)
                 .ok_or(EvmError::OutOfGas)?;
             self.gas
                 .resources
@@ -163,19 +217,31 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
                         .increment_nonce(ExecutionEnvironmentType::NoEE, r, &ctx.sender, 1)
                 })
                 .map_err(|e| -> EvmSubsystemError { zk_ee::wrap_error!(e) })?;
-            self.gas
-                .resources
-                .with_infinite_ergs(|r| {
-                    system.io.update_account_nominal_token_balance(
-                        ExecutionEnvironmentType::NoEE,
-                        r,
-                        &payer,
-                        &ctx.max_cost,
-                        true,
-                        false,
-                    )
-                })
-                .map_err(|e| -> EvmSubsystemError { zk_ee::wrap_error!(e) })?;
+            if let Some((tank, slot, before, after)) = paid_from_tank {
+                tank.write::<S>(
+                    &mut system.io,
+                    &mut self.gas.resources,
+                    &slot,
+                    before,
+                    after,
+                    true,
+                )?;
+                ctx.authority.tank_payer_slot = Some(slot);
+            } else {
+                self.gas
+                    .resources
+                    .with_infinite_ergs(|r| {
+                        system.io.update_account_nominal_token_balance(
+                            ExecutionEnvironmentType::NoEE,
+                            r,
+                            &payer,
+                            &ctx.max_cost,
+                            true,
+                            false,
+                        )
+                    })
+                    .map_err(|e| -> EvmSubsystemError { zk_ee::wrap_error!(e) })?;
+            }
             ctx.authority.state_gas_left = remaining;
             ctx.authority.payer = Some(payer);
         }

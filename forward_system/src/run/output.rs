@@ -49,6 +49,14 @@ impl StorageWriteExt for StorageWrite {
 #[derive(Debug, Clone)]
 pub struct BlockOutput {
     pub header: Sealed<Header>,
+    /// Original attempt index, canonical transaction hash and actual fee.
+    /// Present only for included canonical Frame transactions. Not serialized
+    /// into receipts, DA, or the prover statement.
+    pub frame_fee_payments: Vec<(
+        usize,
+        B256,
+        basic_bootloader::bootloader::block_flow::zk::receipt::frame::ObservedFrameFee,
+    )>,
     pub tx_results: Vec<Result<TxOutput, InvalidTransaction>>,
     pub storage_writes: Vec<StorageWrite>,
     pub account_diffs: Vec<AccountDiff>,
@@ -69,6 +77,7 @@ impl<TR: TxResultCallback>
     ) -> Self {
         let ForwardRunningResultKeeper {
             block_header,
+            frame_fee_payments,
             events,
             logs,
             storage_writes,
@@ -148,6 +157,7 @@ impl<TR: TxResultCallback>
 
         Self {
             header: block_header.unwrap().into_interface(),
+            frame_fee_payments,
             tx_results,
             storage_writes,
             account_diffs,

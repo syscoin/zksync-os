@@ -46,6 +46,20 @@ impl<R: Resources> StorageAccessPolicy<R, Bytes32> for EthereumLikeStorageAccess
         resources.charge(&R::from_ergs_and_native(ergs, native))
     }
 
+    fn charge_cold_storage_read_ergs_extra(
+        &self,
+        ee_type: ExecutionEnvironmentType,
+        resources: &mut R,
+    ) -> Result<(), SystemError> {
+        let ergs = match ee_type {
+            ExecutionEnvironmentType::NoEE => Ergs::empty(),
+            ExecutionEnvironmentType::EVM => {
+                Ergs((COLD_SLOAD_COST - WARM_STORAGE_READ_COST) * ERGS_PER_GAS)
+            }
+        };
+        resources.charge(&R::from_ergs(ergs))
+    }
+
     fn charge_cold_storage_read_extra(
         &self,
         ee_type: ExecutionEnvironmentType,

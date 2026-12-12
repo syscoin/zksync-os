@@ -11,3 +11,9 @@ pub use basic_bootloader::bootloader::block_flow::zk::receipt::frame as frame_re
 pub use basic_bootloader::bootloader::transaction::rlp_encoded::frame_wire::{
     self, profile as frame_profile,
 };
+
+// Shared affordability used by an exact-state, priced estimation adapter.
+#[cfg(feature = "dev-frame-vm")]
+pub use zk_ee::system::frame_context::fee_tank::{
+    EstimateGasInterval, EstimateGasRegions, FrameFeeBalances, FrameFeeFundingError,
+};
