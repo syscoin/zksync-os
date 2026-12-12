@@ -468,6 +468,8 @@ where
             transaction.is_service(),
             system.get_chain_config().pubdata_content(),
         );
+        #[cfg(feature = "dev-frame-block")]
+        let intrinsic_pubdata = intrinsic_pubdata + transaction.local_owner_pubdata();
 
         #[cfg(feature = "dev-frame-vm")]
         let intrinsic_pubdata = intrinsic_pubdata + context.synthetic_estimate_pubdata;
