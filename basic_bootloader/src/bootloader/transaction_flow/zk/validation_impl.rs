@@ -202,12 +202,7 @@ where
     );
 
     #[cfg(feature = "dev-frame-block")]
-    let intrinsic_pubdata = intrinsic_pubdata
-        + if transaction.local_frame().is_some() {
-            LOCAL_OWNER_PUBDATA
-        } else {
-            0
-        };
+    let intrinsic_pubdata = intrinsic_pubdata + transaction.local_owner_pubdata();
 
     // Materialize the tx's resource budget and charge the intrinsic overheads.
     // Underflow on any of the charges surfaces as a validation error
