@@ -227,7 +227,9 @@ function install() {
     rustup set profile minimal
     rustup target add wasm32-unknown-unknown
     cargo install cargo-binutils --locked
-    cargo install cargo-airbender --git https://github.com/matter-labs/airbender-platform --locked
+    local sdk_rev
+    sdk_rev=$(python3 -c 'import tomllib; print(tomllib.load(open("../../zksync_os/Cargo.toml", "rb"))["dependencies"]["airbender"]["rev"])')
+    cargo install cargo-airbender --git https://github.com/syscoin/airbender-platform --rev "$sdk_rev" --locked --no-default-features
     cargo install cargo-fuzz
     cargo install rustfilt
     # this is required for merging coverage (lcov) files

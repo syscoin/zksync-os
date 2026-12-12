@@ -1,24 +1,7 @@
 //! ZKsync OS RISC-V runner.
-//!
-//! Wrapper around airbender-host's `TranspilerRunner` that plugs
-//! in our MOP-aware decoder.
 
-use airbender_host::{ExecutionResult, FlamegraphConfig, Program, Runner as _};
-use riscv_transpiler::ir::{DecodingOptions, FullUnsignedMachineDecoderConfig};
+use airbender_host::{find_exit_pc, ExecutionResult, FlamegraphConfig, Program, Runner as _};
 use std::path::PathBuf;
-
-/// Decoder config used by the FRI-aware RISC-V runner.
-struct FullUnsignedMachineWithMopDecoderConfig;
-
-impl DecodingOptions for FullUnsignedMachineWithMopDecoderConfig {
-    const SUPPORT_MOP: bool = true;
-    const SUPPORT_MUL_DIV: bool =
-        <FullUnsignedMachineDecoderConfig as DecodingOptions>::SUPPORT_MUL_DIV;
-    const SUPPORT_SIGNED_MUL_DIV: bool =
-        <FullUnsignedMachineDecoderConfig as DecodingOptions>::SUPPORT_SIGNED_MUL_DIV;
-    const SUPPORT_SUBWORD_MEM_ACCESS: bool =
-        <FullUnsignedMachineDecoderConfig as DecodingOptions>::SUPPORT_SUBWORD_MEM_ACCESS;
-}
 
 /// Default upper bound on RISC-V cycles used when the caller doesn't override it.
 pub const DEFAULT_CYCLE_LIMIT: usize = 1 << 36;
@@ -94,12 +77,7 @@ impl Runner {
             )
         });
 
-        let mut builder = program
-            .transpiler_runner()
-            .with_unstable_raw_decoder::<FullUnsignedMachineWithMopDecoderConfig>(
-                "zksync-os mop decoder",
-            )
-            .with_cycles(self.cycles);
+        let mut builder = program.transpiler_runner().with_cycles(self.cycles);
 
         if let Some(fg) = self.flamegraph {
             builder = builder.with_flamegraph(FlamegraphConfig {
@@ -115,10 +93,26 @@ impl Runner {
             receipt,
             cycles_executed,
             cycle_markers,
-            ..
+            reached_end,
+            final_pc,
         } = runner
             .run(input_words)
             .expect("transpiler runner execution failed");
+
+        // An error handler can also stop in a self-loop. Only the guest's canonical
+        // successful exit gives the output registers their batch-statement meaning.
+        let image = std::fs::read(program.app_bin()).expect("failed to read verified guest image");
+        let (words, remainder) = image.as_chunks::<4>();
+        assert!(
+            remainder.is_empty(),
+            "guest image contains an incomplete word"
+        );
+        let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
+        let expected_pc = find_exit_pc(&words).expect("guest image has no unique successful exit");
+        assert!(
+            reached_end && final_pc == expected_pc,
+            "guest did not reach its successful exit"
+        );
 
         #[allow(unused_mut, unused_assignments)]
         let mut block_effective = None;

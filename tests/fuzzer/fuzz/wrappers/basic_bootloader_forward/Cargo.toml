@@ -15,7 +15,7 @@ basic_system = { package = "basic_system_forward", path = "../basic_system_forwa
 ruint = { version = "1.20", default-features = false, features = ["alloc"] }
 arrayvec = { version = "0.7.4", default-features = false }
 serde = { version = "1.0", default-features = false, features = ["derive"], optional = true }
-crypto = { git = "https://github.com/syscoin/airbender-platform", rev = "aedd616f8dd49d448099271c284e9df21d489e49", package = "airbender-crypto", default-features = false }
+crypto = { git = "https://github.com/syscoin/airbender-platform", rev = "1be25cd5a93ed40cba7669eba996b39688d64397", package = "airbender-crypto", default-features = false }
 hex = {version = "*", optional = true}
 strum_macros = "0.27.1"
 paste = "1.0.15"

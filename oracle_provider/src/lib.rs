@@ -21,6 +21,16 @@ use zk_ee::{internal_error, oracle::IOOracle};
 use riscv_transpiler::vm::NonDeterminismCSRSource;
 pub use riscv_transpiler::vm::RamPeek;
 
+// Upstream V3 can pass slice-backed guest RAM. The query processors use a
+// trait object, which requires a sized reference adapter for these callers.
+struct PeekRef<'a, R: RamPeek + ?Sized>(&'a R);
+
+impl<R: RamPeek + ?Sized> RamPeek for PeekRef<'_, R> {
+    fn peek_word(&self, address: u32) -> u32 {
+        self.0.peek_word(address)
+    }
+}
+
 pub struct DummyMemorySource;
 
 impl RamPeek for DummyMemorySource {
@@ -263,9 +273,12 @@ impl NonDeterminismCSRSource for ZkEENonDeterminismSource {
         value
     }
 
-    fn write_with_memory_access<R: RamPeek>(&mut self, ram: &R, value: u32) {
-        // println!("`NonDeterminismCSRSource` received 0x{:08x}", value);
-        self.write_impl(ram, value);
+    fn write_with_memory_access<R: RamPeek + ?Sized>(&mut self, ram: &R, value: u32) {
+        self.write_impl(&PeekRef(ram), value);
+    }
+
+    fn write_with_memory_access_raw(&mut self, ram: &[u32], value: u32) {
+        self.write_impl(&PeekRef(ram), value);
     }
 
     fn write_with_memory_access_dyn(&mut self, ram: &dyn RamPeek, value: u32) {
@@ -300,8 +313,13 @@ impl NonDeterminismCSRSource for ReadWitnessSource {
         item
     }
 
-    fn write_with_memory_access<R: RamPeek>(&mut self, ram: &R, value: u32) {
+    fn write_with_memory_access<R: RamPeek + ?Sized>(&mut self, ram: &R, value: u32) {
         self.original_source.write_with_memory_access(ram, value);
+    }
+
+    fn write_with_memory_access_raw(&mut self, ram: &[u32], value: u32) {
+        self.original_source
+            .write_with_memory_access_raw(ram, value);
     }
 
     fn write_with_memory_access_dyn(&mut self, ram: &dyn RamPeek, value: u32) {

@@ -6,7 +6,7 @@ description: |
 inputs:
   rev:
     description: Git revision of airbender-platform to install cargo-airbender from
-    default: "aedd616f8dd49d448099271c284e9df21d489e49"
+    default: ""
   release-token:
     description: |
       Token used to fetch private matter-labs git dependencies over HTTPS.
@@ -27,10 +27,11 @@ runs:
         token: ${{ inputs.release-token }}
     - shell: bash
       env:
-        # cargo-airbender pulls in era_cudart_sys, whose build script panics
-        # on runners without a CUDA toolkit unless stubs are enabled.
-        ZKSYNC_USE_CUDA_STUBS: true
+        AIRBENDER_REV: ${{ inputs.rev }}
       run: |
         rustup set profile minimal
         cargo install cargo-binutils --version 0.4.0 --locked
-        cargo install cargo-airbender --git https://github.com/syscoin/airbender-platform --rev ${{ inputs.rev }} --locked
+        if [[ -z "$AIRBENDER_REV" ]]; then
+          AIRBENDER_REV=$(python3 -c 'import tomllib; print(tomllib.load(open("zksync_os/Cargo.toml", "rb"))["dependencies"]["airbender"]["rev"])')
+        fi
+        cargo install cargo-airbender --git https://github.com/syscoin/airbender-platform --rev "$AIRBENDER_REV" --locked --no-default-features

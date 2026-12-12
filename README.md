@@ -18,7 +18,8 @@ Run the following commands to prepare your environment (only needed once):
 
 ```bash
 cargo install cargo-binutils --locked
-cargo install cargo-airbender --git https://github.com/matter-labs/airbender-platform --locked
+sdk_rev=$(python3 -c 'import tomllib; print(tomllib.load(open("zksync_os/Cargo.toml", "rb"))["dependencies"]["airbender"]["rev"])')
+cargo install cargo-airbender --git https://github.com/syscoin/airbender-platform --rev "$sdk_rev" --locked --no-default-features
 ```
 
 ZKsync OS is built for two targets:

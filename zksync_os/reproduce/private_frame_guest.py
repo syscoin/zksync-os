@@ -2,6 +2,7 @@
 import argparse
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 
 
@@ -9,7 +10,6 @@ RELEASE_ROOT = Path("/home/runner/work/zksync-os/zksync-os")
 RELEASE_CARGO = Path("/home/runner/.cargo")
 RELEASE_SYSROOT = Path("/home/runner/.rustup/toolchains/nightly-2026-08-09-x86_64-unknown-linux-gnu")
 COMPILER = "771916f9028e7fe56d2685f2c4f698de5d7d6a45"
-SDK = "aedd616f8dd49d448099271c284e9df21d489e49"
 
 
 def main():
@@ -34,9 +34,15 @@ def main():
             raise SystemExit(f"{name} must resolve to {expected}, found {actual}")
 
     packages = subprocess.check_output(["cargo", "install", "--list"], cwd=guest, text=True).splitlines()
+    with (guest / "Cargo.toml").open("rb") as manifest:
+        sdk = tomllib.load(manifest)["dependencies"]["airbender"]
+    with (guest / "Cargo.lock").open("rb") as lock:
+        packages_in_lock = tomllib.load(lock)["package"]
+    source = f"git+{sdk['git']}?rev={sdk['rev']}#{sdk['rev']}"
+    [version] = [p["version"] for p in packages_in_lock if p["name"] == "airbender-sdk" and p.get("source") == source]
     required = (
         "cargo-binutils v0.4.0:",
-        f"cargo-airbender v0.2.4 (https://github.com/syscoin/airbender-platform?rev={SDK}#{SDK[:8]}):",
+        f"cargo-airbender v{version} ({sdk['git']}?rev={sdk['rev']}#{sdk['rev'][:8]}):",
     )
     for package in required:
         if package not in packages:
