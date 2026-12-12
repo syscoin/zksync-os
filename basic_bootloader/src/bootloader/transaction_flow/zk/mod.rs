@@ -424,6 +424,8 @@ where
             transaction.is_service(),
             system.get_chain_config().pubdata_content(),
         );
+        #[cfg(feature = "dev-frame-block")]
+        let intrinsic_pubdata = intrinsic_pubdata + transaction.local_owner_pubdata();
 
         // Pubdata for validation has been charged already,
         // we charge for the rest now.
