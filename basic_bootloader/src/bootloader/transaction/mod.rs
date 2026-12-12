@@ -318,6 +318,15 @@ impl<A: Allocator> Transaction<A> {
         }
     }
 
+    #[cfg(feature = "dev-frame-block")]
+    pub(crate) fn local_owner_pubdata(&self) -> u64 {
+        if self.local_frame().is_some() {
+            super::constants::LOCAL_OWNER_PUBDATA
+        } else {
+            0
+        }
+    }
+
     /// Returns a transaction's type
     pub fn tx_type(&self) -> u8 {
         match self {
