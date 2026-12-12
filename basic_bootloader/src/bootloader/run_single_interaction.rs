@@ -192,7 +192,14 @@ where
                 system, hooks, memories, envelope, index, resources, tracer, validator,
             );
         }
-        if system.get_chain_id() != 31_337 || tx.header().chain_id != U256::from(31_337) {
+        // SYSCOIN: The SHRINCS authorization must belong to the chain selected at build time.
+        #[cfg(feature = "zksys-5757")]
+        let expected_chain = transaction::rlp_encoded::frame_wire::profile::ZKSYS_CHAIN_ID;
+        #[cfg(not(feature = "zksys-5757"))]
+        let expected_chain = 31_337;
+        if system.get_chain_id() != expected_chain
+            || tx.header().chain_id != U256::from(expected_chain)
+        {
             return Ok(false);
         }
         let Some((claim, witness)) = frame.proof() else {

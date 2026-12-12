@@ -32,12 +32,23 @@ where
     pub(crate) fn canonical_block_profile(
         system: &mut System<S>,
     ) -> Result<bool, BootloaderSubsystemError> {
+        // SYSCOIN: A release witness cannot select another chain, DA mode, or authorization profile.
         let chain = system.get_chain_id();
+        #[cfg(feature = "zksys-5757")]
+        if chain != profile::ZKSYS_CHAIN_ID
+            || system.get_chain_config().pubdata_content()
+                != zk_ee::common_structs::da_commitment_scheme::PubdataContent::FullPubdata
+        {
+            return Err(zk_ee::internal_error!(
+                "zkSYS release requires chain 5757 and full pubdata"
+            )
+            .into());
+        }
+        #[cfg(not(feature = "zksys-5757"))]
         if chain != 31_337 {
             return Ok(false);
         }
-        // This read is outside the candidate transaction journal. Every attempt in this block
-        // uses the same parent-selected parser, even if the first attempt is an upgrade.
+        // Every attempt uses the parent's marker, even when an upgrade runs first.
         let mut resources = S::Resources::FORMAL_INFINITE;
         let value = system.io.storage_read::<false>(
             ExecutionEnvironmentType::NoEE,
@@ -45,7 +56,13 @@ where
             &BOOTLOADER_FORMAL_ADDRESS,
             &Bytes32::from_array(profile::MARKER_SLOT),
         )?;
-        Ok(profile::from_marker(chain, value.as_u8_array()) == profile::FrameProfile::Canonical)
+        let canonical =
+            profile::from_marker(chain, value.as_u8_array()) == profile::FrameProfile::Canonical;
+        #[cfg(feature = "zksys-5757")]
+        if !canonical {
+            return Err(zk_ee::internal_error!("missing zkSYS mainnet frame profile").into());
+        }
+        Ok(canonical)
     }
 
     pub(crate) fn process_canonical_block_transaction<'a, Config: BasicBootloaderExecutionConfig>(

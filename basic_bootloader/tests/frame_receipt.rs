@@ -250,6 +250,12 @@ fn private_receipt_format_requires_the_exact_chain_and_proved_marker() {
         assert_eq!(from_marker(id, CANONICAL_MARKER), FrameProfile::Unsupported);
         assert_eq!(from_marker(id, LEGACY_MARKER), FrameProfile::Unsupported);
     }
+    assert_eq!(from_marker(31337, ZKSYS_MARKER), FrameProfile::Unsupported);
+    assert_eq!(from_marker(57, ZKSYS_MARKER), FrameProfile::Unsupported);
+    #[cfg(feature = "zksys-5757")]
+    assert_eq!(from_marker(5757, ZKSYS_MARKER), FrameProfile::Canonical);
+    #[cfg(not(feature = "zksys-5757"))]
+    assert_eq!(from_marker(5757, ZKSYS_MARKER), FrameProfile::Unsupported);
     let mut wrong = CANONICAL_MARKER;
     wrong[0] ^= 1;
     assert_eq!(from_marker(31337, wrong), FrameProfile::Unsupported);

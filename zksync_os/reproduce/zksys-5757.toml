@@ -1,0 +1,22 @@
+# SYSCOIN: Both the installed program and the direct-settlement recursion identity must match.
+guest_source = "c940df22599a854d5e16423ad24df09d8415f91d"
+l2_chain_id = 5757
+settlement_chain_id = 57
+da_scheme = 5
+bootloader_marker_slot = "0678b576bbd3b9af1682ceb1adf154bbfad21b773c6a087fc156df41ec0645fc"
+bootloader_marker_value = "f720218fa28ba623de48c9dcd9154cc40bbd14e2ece3b88479e0ea898b23f720"
+
+[artifacts]
+"app.bin" = "678790776148ce3c67f2ecbbf976d8409e69ebd2fad3e10b0763923b69b642ac"
+"app.text" = "9df0e7eafd48c0a54f30e1bea94fbd353369f229f76d3fc02852c8b84708e1e5"
+"app.elf" = "fdbab7ccb4fcfe6d5dc1a06b421ffa6825b6a9979b435cc54d1fc9d4b28bb7a2"
+
+[worker]
+revision = "ad7bdc95a9f3fd752a22a9ed73a2a23f26338e31"
+full_statement_verifiers_git_tree = "b46e1a253ba1ee11c08217fb2fb7be6bce69c423"
+soundness_mode = "pessimistic-conjecture"
+unrolled_prefix_layers = 0
+program_hash = "6da2e41e1612a17892815574b48c8742a8039996ede71cdc71812cbc65ddf0c6"
+base_end_params_le = "c0ab441d6b32438c15a1ffbcb2e1c1a093a214ded82103e38e8f4d27e3870474"
+recursion_hash = "1ae94093cf5573a870994cf08c27db0d29e9c3c14b430740cd735ebbf809a4c9"
+trusted_params_sha256 = "f28177e981bb8abf95dceac50de3983c625589b935d27850350c8712b1a23db6"

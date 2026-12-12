@@ -29,6 +29,7 @@ hex = { workspace = true }
 fastrand = "2.0.2"
 
 [features]
+zksys-5757 = ["dev-frame-vm", "basic_bootloader/zksys-5757"]
 dev-frame-vm = ["basic_bootloader/dev-frame-vm"]
 dev-frame-block = ["basic_bootloader/dev-frame-block"]
 testing = ["zk_ee/testing", "evm_interpreter/testing", "basic_system/testing", "basic_bootloader/testing"]

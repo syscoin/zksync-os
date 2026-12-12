@@ -24,6 +24,7 @@ alloy-sol-types = { workspace = true }
 
 
 [features]
+zksys-5757 = ["dev-frame-vm", "forward_system/zksys-5757"]
 dev-frame-vm = ["basic_bootloader/dev-frame-vm"]
 dev-frame-block = ["dev-frame-inspection", "basic_bootloader/dev-frame-block"]
 dev-frame-inspection = ["basic_bootloader/dev-frame-inspection"]

@@ -42,6 +42,7 @@ alloy-primitives = { workspace = true, features = ["arbitrary"] }
 proptest = { workspace = true }
 
 [features]
+zksys-5757 = ["dev-frame-vm"]
 dev-frame-vm = ["evm_interpreter/dev-frame-vm", "basic_system/dev-frame-vm", "system_hooks/dev-shrincs-verifier"]
 dev-frame-block = ["dev-frame-inspection"]
 dev-frame-inspection = ["system_hooks/dev-shrincs-verifier"]
