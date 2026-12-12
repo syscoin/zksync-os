@@ -20,6 +20,11 @@ use zk_ee::oracle::IOOracle;
 use zk_ee::system::errors::internal::InternalError;
 
 pub trait DACommitmentGenerator<O: IOOracle>: WriteBytes {
+    /// Report a size error latched by the infallible pubdata writer.
+    fn check_pubdata_size(&self) -> Result<(), InternalError> {
+        Ok(())
+    }
+
     ///
     /// Generate DA commitment from the consumed data.
     ///
