@@ -24,6 +24,7 @@ use zk_ee::utils::Bytes32;
 #[cfg(feature = "dev-frame-inspection")]
 pub mod dev_frame;
 mod eip_2718_tx_envelope;
+pub mod frame_wire;
 #[cfg(feature = "dev-frame-inspection")]
 use system_hooks::call_hooks::dev_shrincs_claim::verify_resolved_claim;
 pub mod rlp;
