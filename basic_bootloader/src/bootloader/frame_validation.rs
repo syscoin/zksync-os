@@ -14,6 +14,31 @@ use zk_ee::system::{AccountDataRequest, CallModifier, Ergs, IOSubsystem, Resourc
 use zk_ee::types_config::TryIntoLowAddress;
 use zk_ee::utils::Bytes32;
 
+#[cfg(feature = "zksys-5757")]
+pub(crate) fn deployed_fee_tank<S: EthereumLikeTypes>(
+    system: &mut System<S>,
+    resources: &mut S::Resources,
+) -> Result<Option<FrameFeeTank>, TxError>
+where
+    S::IO: IOSubsystemExt,
+{
+    use crate::bootloader::transaction::rlp_encoded::frame_wire::profile;
+    let address = B160::from_be_bytes(profile::ZKSYS_GAS_TANK_ADDRESS);
+    let runtime = resources.with_infinite_ergs(|r| {
+        system
+            .io
+            .get_observable_bytecode_hash(ExecutionEnvironmentType::NoEE, r, &address)
+    })?;
+    // Bootstrap transactions pay native fees until the tank has been deployed.
+    if runtime == Bytes32::ZERO {
+        return Ok(None);
+    }
+    if runtime.as_u8_array() != profile::ZKSYS_GAS_TANK_RUNTIME_HASH {
+        return Err(InvalidTransaction::InvalidEncoding.into());
+    }
+    Ok(Some(FrameFeeTank(address)))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct VerifiedFeeReservation {
     pub payer: B160,

@@ -204,6 +204,14 @@ where
     #[cfg(feature = "dev-frame-block")]
     let intrinsic_pubdata = intrinsic_pubdata + transaction.local_owner_pubdata();
 
+    // We use `intrinsic_resources` for operations whose native cost is already
+    // included in the intrinsic computational native formula (ecrecover, tx
+    // hash keccak, originator account read, nonce increment, and later the
+    // fee prepayment / refund / operator payment). The tracker is always
+    // `FORMAL_INFINITE`; under `verify_intrinsic_native` the actual native
+    // consumption is recovered by subtracting the residual from the initial
+    // FORMAL_INFINITE value.
+    let mut intrinsic_resources = S::Resources::FORMAL_INFINITE;
     #[cfg(feature = "dev-frame-vm")]
     let synthetic_tank = if Config::SIMULATION
         && gas_price != U256::ZERO
@@ -211,10 +219,23 @@ where
         && matches!(transaction.tx_type(), 0x00..=0x02)
         && blob_versioned_hashes_num == 0
     {
-        system.simulation_fee_tank
+        #[cfg(feature = "zksys-5757")]
+        let tank = match system.simulation_fee_tank {
+            Some(fixture) => Some(fixture),
+            None => crate::bootloader::frame_validation::deployed_fee_tank(
+                system,
+                &mut intrinsic_resources,
+            )?,
+        };
+        #[cfg(not(feature = "zksys-5757"))]
+        let tank = system.simulation_fee_tank;
+        tank
     } else {
         None
     };
+    #[cfg(feature = "zksys-5757")]
+    let intrinsic_computational_native = intrinsic_computational_native
+        + (S::Resources::FORMAL_INFINITE.native().as_u64() - intrinsic_resources.native().as_u64());
     #[cfg(feature = "dev-frame-vm")]
     let synthetic_estimate_pubdata = if synthetic_tank.is_some() {
         super::SYNTHETIC_TANK_INTRINSIC_PUBDATA
@@ -251,14 +272,6 @@ where
         &tx_resources
     );
 
-    // We use `intrinsic_resources` for operations whose native cost is already
-    // included in the intrinsic computational native formula (ecrecover, tx
-    // hash keccak, originator account read, nonce increment, and later the
-    // fee prepayment / refund / operator payment). The tracker is always
-    // `FORMAL_INFINITE`; under `verify_intrinsic_native` the actual native
-    // consumption is recovered by subtracting the residual from the initial
-    // FORMAL_INFINITE value.
-    let mut intrinsic_resources = S::Resources::FORMAL_INFINITE;
     #[cfg(feature = "dev-frame-block")]
     let profile_enabled = intrinsic_resources.with_infinite_ergs(|r| {
         crate::bootloader::transaction::rlp_encoded::dev_frame::local_profile_enabled(system, r)

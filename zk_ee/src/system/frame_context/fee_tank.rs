@@ -12,8 +12,7 @@ use crate::system::{
 use crate::utils::Bytes32;
 use ruint::aliases::{B160, U256};
 
-/// Address supplied by a trusted execution profile. The only caller enabling
-/// this candidate is the disposable VM rehearsal; production has no pin yet.
+/// Address supplied by the execution profile after checking the deployed runtime.
 #[derive(Clone, Copy)]
 pub struct FrameFeeTank(pub B160);
 

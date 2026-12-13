@@ -181,8 +181,12 @@ where
                 gas_limit: execution,
             })
             .map_err(|e| TxError::Validation(e.into()))?;
+        #[cfg(feature = "zksys-5757")]
+        let fee_tank = deployed_fee_tank(system, resources)?;
+        #[cfg(not(feature = "zksys-5757"))]
+        let fee_tank = None;
         let (_, Some(outcome)) = Self::run_contract_frames::<true, true>(
-            system, hooks, memories, &validated, resources, tracer, validator, None,
+            system, hooks, memories, &validated, resources, tracer, validator, fee_tank,
         )
         .map_err(TxError::oon_as_validation)?
         .ok_or(InvalidTransaction::InvalidEncoding)?
