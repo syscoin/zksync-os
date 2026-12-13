@@ -1,21 +1,56 @@
-# zkSYS 5757 RC1 development guest
+# zkSYS 5757 native settlement rehearsal
 
-The experimental Compact64 inputs are recorded in [zksys-5757.toml](zksys-5757.toml). Use the pinned compiler, public SDK and filesystem layout from [the reproduction recipe](private-frame.md). From a detached checkout of `guest_source`, build the guest with:
+Use [zksys-5757.toml](zksys-5757.toml) for the guest and Airbender revisions.
+The chain ID is 5757. The guest checks the bootloader marker, full pubdata,
+Syscoin PoDA and SystemContext settlement chain 57. The prepaid Frame profile
+requires the existing gas tank address and runtime. Genesis, adapter and payout
+qualification are separate checks.
+
+## Reproduce the guest
+
+Use a fresh Linux x86-64 environment with Python 3.11+, Git, Clang and Rustup.
+Rust embeds source paths, so the release paths must be physical directories.
+Use a detached checkout of `guest_source` at the path below. The toolchain file pins the
+nightly, Rust sources and LLVM tools. The helper also checks the compiler,
+SDK and install locations.
 
 ```sh
+cd /home/runner/work/zksync-os/zksync-os
+export CARGO_HOME=/home/runner/.cargo RUSTUP_HOME=/home/runner/.rustup
+export PATH="$CARGO_HOME/bin:$PATH"
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_DEBUG=false ZKSYNC_USE_CUDA_STUBS=true
+sdk=$(python3 -c 'import tomllib; print(tomllib.load(open("zksync_os/Cargo.toml","rb"))["dependencies"]["airbender"]["rev"])')
+cargo install cargo-binutils --version 0.4.0 --locked
+cargo install cargo-airbender --git https://github.com/syscoin/airbender-platform --rev "$sdk" --locked --no-default-features
 python3 zksync_os/reproduce/private_frame_guest.py --deployment 5757 "$PWD"
-cd zksync_os/dist/canonical_frame_5757
-sha256sum app.bin app.text app.elf
+export GUEST="$PWD/zksync_os/dist/canonical_frame_5757"
+(cd "$GUEST" && sha256sum app.bin app.text app.elf)
+export ZKSYS_5757_GUEST="$GUEST" ZKOS_CANONICAL_FRAME_GUEST="$GUEST"
+cargo test --release --locked -p zksync_os_api --features zksys-5757 \
+    --test zksys_mainnet_profile --test canonical_frame_blocks -- --test-threads=1
 ```
 
-A direct batch on this program requires chain 5757, the committed bootloader marker, full pubdata and Syscoin PoDA. The first GenesisUpgrade initializes SystemContext slot zero with 57. The guest checks that value at the end of every block. Genesis and deployment addresses are inputs to settlement qualification. They are independent of the compiled program's identity.
+Match all three artifact hashes. CI also compares the manifest from two builds
+of the same commit. The manifest records checkout provenance, so its digest
+can change when only the documentation changes.
 
-Check out the worker revision in the pin file and set `FSV_DIR` to its tracked `tools/gkr_verifier/full_statement_verifiers` directory. Build the pinned CLI with AB_V33_WRAP22_BENCH=1, AB_V33_COMPACT64_BENCH=1 and AB_V33_POW32_21_BENCH=1. Generate the machine setups from the guest bytes.
+## Recompute the native parameters
+
+In a clean syscoin/zksync-airbender checkout at `worker.revision`, keep
+`GUEST` set to the absolute directory above. Use the checked-in verifiers.
 
 ```sh
-cli trusted-params --bin "$GUEST/app.bin" --text "$GUEST/app.text" \
-    --soundness-mode pessimistic-conjecture --target compression --backend cpu --nevm-recursion-hash --output trusted.json
+export FSV_DIR="$PWD/tools/gkr_verifier/full_statement_verifiers" RUST_MIN_STACK=134217728
+git rev-parse HEAD:tools/gkr_verifier/full_statement_verifiers
+cargo build --locked --profile release-thin -p cli
+cli=target/release-thin/cli
+"$cli" trusted-params --bin "$GUEST/app.bin" --text "$GUEST/app.text" \
+    --target recursion-unified --backend cpu --soundness-mode ethproofs-soundcalc \
+    --nevm-recursion-hash --output trusted.json
 sha256sum trusted.json
 ```
 
-The benchmark uses the plain exit and zero optional unrolled layers. Compare the printed hash with the zero-prefix entry from `cli l1-chain-hashes --bin "$GUEST/app.bin" --text "$GUEST/app.text" --target l1 --soundness-mode pessimistic-conjecture --json`. These pins are for offline qualification only. The synthetic EELS wallets and balances under `api/tests/fixtures` belong only to wallet conformance tests.
+Compare the verifier tree, printed recursion identity and trusted file digest
+with the worker pins. Native Ext6 NC1 includes one unrolled pass and stops
+at a unified machine and delegation pair. Any change in executable bytes
+requires fresh parameters, proof and settlement qualification.

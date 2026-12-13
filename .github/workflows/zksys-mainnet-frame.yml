@@ -5,6 +5,8 @@ on:
       - '**/*.rs'
       - '**/Cargo.toml'
       - '**/Cargo.lock'
+      - '**/.cargo/config.toml'
+      - rust-toolchain.toml
       - zksync_os/reproduce/zksys-5757.toml
       - zksync_os/reproduce/private_frame_guest.py
       - .github/workflows/zksys-mainnet-frame.yml
@@ -18,7 +20,12 @@ env:
   ZKSYNC_USE_CUDA_STUBS: "true"
 jobs:
   build:
-    if: github.repository == 'syscoin/zksync-os' && (github.event_name == 'workflow_dispatch' || github.head_ref == 'syscoin/v33-mainnet-frame-5757')
+    if: >-
+      github.repository == 'syscoin/zksync-os' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.head_ref == 'syscoin/v33-mainnet-frame-5757' ||
+       github.head_ref == 'codex/5757-frame-prepaid-fees' ||
+       startsWith(github.head_ref, 'codex/launch-integration-'))
     runs-on: ubuntu-26.04
     strategy:
       matrix:
@@ -29,9 +36,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-toolchain
-      - name: Build pinned release program
+      - name: Build candidate in the pinned Linux layout
         run: python3 zksync_os/reproduce/private_frame_guest.py --deployment 5757 "$GITHUB_WORKSPACE"
-      - name: Record artifact checksums
+      - name: Check the guest against the native settlement pins
         working-directory: zksync_os/dist/canonical_frame_5757
         run: |
           sha256sum app.bin app.text app.elf manifest.toml > SHA256SUMS

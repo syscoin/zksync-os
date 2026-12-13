@@ -1,5 +1,5 @@
 # SYSCOIN: Both the installed program and the direct-settlement recursion identity must match.
-guest_source = "854bebf631a37da7fd30811ce3b2b84bc8043423"
+guest_source = "b5878cf67e4cf614ab96c7f3419f379cb8142cd6"
 l2_chain_id = 5757
 settlement_chain_id = 57
 da_scheme = 5
@@ -7,17 +7,17 @@ bootloader_marker_slot = "0678b576bbd3b9af1682ceb1adf154bbfad21b773c6a087fc156df
 bootloader_marker_value = "f720218fa28ba623de48c9dcd9154cc40bbd14e2ece3b88479e0ea898b23f720"
 
 [artifacts]
-"app.bin" = "3b59accfc15ead15e10021f4f1bf6bd5eecb4a79f3e056143ed6274237a40f91"
-"app.text" = "870e51dcf252eaca3cc9c6e020c599c0356b0de60145785c8b4c658e176a3c8a"
-"app.elf" = "2427b7a4d268efff84d11f7a0d7e4d9ec6d4b6c02271519e6f163f324e678a20"
+"app.bin" = "deb78be7b5dc21190512e6a8767583ff4ef7919049eb06bce3832caf9ee2cabc"
+"app.text" = "77db6bba01487dd72bb1ae5dd1a976c1d97411a8d451afe1a4e5c786e8709508"
+"app.elf" = "4f14d3f4e802be5f8dd478c2891176d225bbdb70710438d2337db64803604900"
 
 [worker]
-proof_profile = "compact64-wrap22-32-21-benchmark"
-revision = "cb800aba5f690151886f2fe558344456a3cade00"
-full_statement_verifiers_git_tree = "73ded6616ad6ad13247bd74d7366eaee80314bf9"
-soundness_mode = "pessimistic-conjecture"
-unrolled_prefix_layers = 0
-program_hash = "cd40ebeedd1ea234acf21c2935553ae471082b25c1ae3b1b66ff163bace3fd17"
-base_end_params_le = "7d825df975e03f683e4ff3d96129971b37ab6f0d76b8d0d332b061b027b01d74"
-recursion_hash = "a5cab7d06bfae87b3efdb2f79dbee7e5ea566dd706afa97e509bfe20b921b51a"
-trusted_params_sha256 = "aafdcc8e376da2c79be08b9ee7e067d5334169833a966acc24c157da6c9cf8a3"
+proof_profile = "native-ext6-nc1"
+revision = "812b3e10c2ed66792c2cbd168829ea5a34c35c97"
+full_statement_verifiers_git_tree = "b49ab54cb2846b937d751657dd12d805b8f1b6f2"
+soundness_mode = "ethproofs-soundcalc"
+unrolled_prefix_layers = 1
+program_hash = "8ca98444932b542ede277a417ec5a2b597551046a4578669c83f2b34ec2d3f4d"
+base_end_params_le = "e82e5a31c7c7070b06cb177e73774357d4f4065c88de43a987d14d76edc770a4"
+recursion_hash = "55d730000f79c76d92264416171db191e65dc60c08a965710a2a33398937b227"
+trusted_params_sha256 = "ca297d66db070a7b136f1e0bc870b732e1a291867d6b04e0201a66ea8f44faf2"
