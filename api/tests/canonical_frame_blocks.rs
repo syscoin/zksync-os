@@ -104,9 +104,164 @@ fn check_on_dedicated_stack(reference: &'static str) {
         .unwrap();
 }
 
-fn run(reference: &str) {
-    let reference: Value = serde_json::from_str(reference).unwrap();
-    let chain = reference["chainId"].as_u64().unwrap();
+#[cfg(feature = "zksys-5757")]
+#[test]
+fn prepaid_pali_first_payment_requires_the_deployed_tank() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(check_first_payment)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[cfg(feature = "zksys-5757")]
+fn check_first_payment() {
+    use alloy::{
+        consensus::{SignableTransaction, TxEip1559, TxEnvelope},
+        primitives::{keccak256, Signature, TxKind},
+    };
+    use forward_system::run::simulate_tx;
+    use zksync_os_api::{frame_receipt::FrameFeeAsset, helpers::encode_envelope_2718};
+    use zksync_os_interface::types::ExecutionResult;
+    let raw = hex::decode(include_str!("fixtures/pali-5757-prepaid.hex").trim()).unwrap();
+    let tx = FrameTransaction::decode(&raw).unwrap();
+    let sender = *tx.header().sender;
+    let from = Address::from(sender);
+    let app = tx.frames().last().unwrap();
+    let token = *app.target.unwrap();
+    let tank = B160::from_be_bytes(profile::ZKSYS_GAS_TANK_ADDRESS);
+    let coinbase = [0x53; 20];
+    let config = ChainConfig::new(profile::ZKSYS_CHAIN_ID, false, 1 << 24).unwrap();
+    let ctx = BlockContext {
+        eip1559_basefee: U256::from(1000),
+        native_price: U256::ONE,
+        pubdata_price: U256::ONE,
+        blob_fee: U256::ONE,
+        coinbase: B160::from_be_bytes(coinbase),
+        ..BlockContext::new_for_test()
+    };
+    let credit = |address: [u8; 20]| {
+        let mut preimage = [0; 64];
+        preimage[12..32].copy_from_slice(&address);
+        format!("{:#x}", keccak256(preimage))
+    };
+    let mut reference: Value =
+        serde_json::from_str(include_str!("fixtures/eels-pali-5757-value-blocks.json")).unwrap();
+    // Use the actual factory and account implementation. The APP probe records the transfer amount.
+    reference["alloc"][hex::encode_prefixed(token)] = serde_json::json!({
+        "nonce":"0x1", "balance":"0x0", "storage":{}, "code":"0x6024355f5500"
+    });
+    let runtime = include_str!("fixtures/v32-zksys-tank.hex").trim();
+    assert_eq!(
+        keccak256(hex::decode(runtime).unwrap()).0,
+        profile::ZKSYS_GAS_TANK_RUNTIME_HASH
+    );
+    for code in ["0x00", runtime] {
+        reference["alloc"][hex::encode_prefixed(profile::ZKSYS_GAS_TANK_ADDRESS)] = serde_json::json!({
+            "nonce":"0x1", "balance":"0x0", "code":code,
+            "storage":{(credit(sender)):"0x2540be400", "0x1":"0x2540be400"}
+        });
+        let (tree, pre) = initial_state(&reference);
+        assert!(!tree
+            .cold_storage
+            .contains_key(&key(&B160::from_be_bytes(sender))));
+        let estimate = |value: u64| {
+            let request = TxEip1559 {
+                chain_id: 5757,
+                gas_limit: 500_000,
+                max_fee_per_gas: 1500,
+                max_priority_fee_per_gas: 7,
+                to: TxKind::Call(Address::from(token)),
+                input: app.data.to_vec().into(),
+                value: alloy::primitives::U256::from(value),
+                ..Default::default()
+            };
+            let env: TxEnvelope = request
+                .into_signed(Signature::new(
+                    Default::default(),
+                    Default::default(),
+                    false,
+                ))
+                .into();
+            simulate_tx(
+                config,
+                EncodedTx::Rlp(encode_envelope_2718(&env), from),
+                ctx,
+                tree.clone(),
+                pre.clone(),
+                &mut NopTracer::default(),
+                &mut NopTxValidator,
+            )
+            .unwrap()
+        };
+        if code == runtime {
+            assert!(matches!(
+                estimate(0).unwrap().execution_result,
+                ExecutionResult::Success(_)
+            ));
+            assert!(estimate(1).is_err());
+        } else {
+            assert!(estimate(0).is_err());
+        }
+        let (out, receipts) = run_block_with_frame_receipts(
+            config,
+            ctx,
+            tree,
+            pre,
+            TxListSource {
+                transactions: vec![EncodedTx::Rlp(raw.clone(), from)].into(),
+            },
+            NoFriProofSidecar,
+            None,
+            NoopTxCallback,
+            &mut NopTracer::default(),
+            &mut NopTxValidator,
+        )
+        .unwrap();
+        if code != runtime {
+            assert!(
+                out.tx_results[0].is_err()
+                    && receipts.is_empty()
+                    && out.frame_fee_payments.is_empty()
+            );
+            continue;
+        }
+        let result = out.tx_results[0].as_ref().unwrap();
+        assert!(matches!(
+            result.execution_result,
+            ExecutionResult::Success(_)
+        ));
+        let [(0, hash, fee)] = out.frame_fee_payments.as_slice() else {
+            panic!("expected one fee")
+        };
+        assert_eq!(hash.0, tx.transaction_hash());
+        assert_eq!(fee.asset(), FrameFeeAsset::PrepaidZkSys { tank });
+        assert_eq!(fee.payer(), B160::from_be_bytes(sender));
+        assert_eq!(fee.reserved(), fee.base() + fee.tip() + fee.refund());
+        let read = |address, slot| {
+            let key = derive_flat_storage_key(&address, &Bytes32::from_array(slot)).as_u8_array();
+            U256::from_be_bytes(
+                out.storage_writes
+                    .iter()
+                    .find(|w| w.key.0 == key)
+                    .unwrap()
+                    .value
+                    .0,
+            )
+        };
+        let funded = U256::from(10_000_000_000u64);
+        assert_eq!(
+            read(tank, fixed(&credit(sender))),
+            funded - fee.base() - fee.tip()
+        );
+        assert_eq!(read(tank, fixed(&credit(coinbase))), fee.tip());
+        assert_eq!(read(tank, U256::ONE.to_be_bytes()), funded - fee.base());
+        assert_eq!(read(B160::from_be_bytes(token), [0; 32]), U256::from(77));
+    }
+}
+
+fn initial_state(reference: &Value) -> (InMemoryTree<false>, InMemoryPreimageSource) {
     let mut tree = InMemoryTree::<false>::empty();
     let mut pre = InMemoryPreimageSource::default();
     for (address, alloc) in reference["alloc"].as_object().unwrap() {
@@ -138,7 +293,7 @@ fn run(reference: &str) {
     let marker = profile::CANONICAL_MARKER;
     #[cfg(feature = "zksys-5757")]
     let marker = {
-        assert_eq!(chain, profile::ZKSYS_CHAIN_ID);
+        assert_eq!(reference["chainId"], profile::ZKSYS_CHAIN_ID);
         // The wallet vectors begin after GenesisUpgrade installed the settlement id.
         let slot = derive_flat_storage_key(&B160::from_limbs([0x800b, 0, 0]), &Bytes32::ZERO);
         put(
@@ -153,6 +308,13 @@ fn run(reference: &str) {
         profile::marker_key(),
         Bytes32::from_array(marker),
     );
+    (tree, pre)
+}
+
+fn run(reference: &str) {
+    let reference: Value = serde_json::from_str(reference).unwrap();
+    let chain = reference["chainId"].as_u64().unwrap();
+    let (mut tree, mut pre) = initial_state(&reference);
     let sender = B160::from_be_bytes(fixed::<20>(reference["sender"].as_str().unwrap()));
     let from = Address::from(sender.to_be_bytes::<20>());
     let mut history = [U256::ZERO; 256];
