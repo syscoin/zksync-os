@@ -1,14 +1,8 @@
 //! Allocator-free verification of the draft SHA256 profile with empty context.
 //! Array lengths follow the fixed draft parameters. The reference signer and
 //! generic FIPS parameter sets live in the other modules.
-use crate::sha256_prefix::SeedPrefix;
-use crate::{
-    adrs::*,
-    fxmss::index_fits,
-    hash::{Hash, HashSuite, Sha256},
-    params::*,
-    PublicKey,
-};
+use crate::sha256_prefix::{digest, SeedPrefix};
+use crate::{adrs::*, fxmss::index_fits, hash::Hash, params::*, PublicKey};
 
 impl SeedPrefix {
     fn parent(&self, adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
@@ -214,8 +208,8 @@ fn fallback(message: &[u8], sig: &[u8], pk_seed: &[u8; N], sl_root: &[u8], sf_ro
     }
     let p = &SHRINCS_SL;
     let r = &sig[..N];
-    let inner = Sha256::digest(&[r, pk_seed, sl_root, &[0, 0], sf_root, message]);
-    let digest = Sha256::digest(&[r, pk_seed, &inner, &[0; 4]]);
+    let inner = digest(&[r, pk_seed, sl_root, &[0, 0], sf_root, message]);
+    let digest = digest(&[r, pk_seed, &inner, &[0; 4]]);
     let (fors, rest) = digest.split_at(FORS_DIGEST_SIZE);
     let tree = u64::from_be_bytes([0, 0, 0, rest[0], rest[1], rest[2], rest[3], rest[4]])
         & ((1 << SPHX_TREE_INDEX_BITS) - 1);
@@ -259,8 +253,8 @@ pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
     let mut adrs = Adrs::new();
     adrs.set_node_height(leaf_height).set_node_index(leaf_index);
     let a9 = &adrs.as_bytes()[..9];
-    let inner = Sha256::digest(&[r, pk_seed, sf_root, a9, &[0, 0], sl_root, message]);
-    let digest = Sha256::digest(&[r, pk_seed, &inner, a9]);
+    let inner = digest(&[r, pk_seed, sf_root, a9, &[0, 0], sl_root, message]);
+    let digest = digest(&[r, pk_seed, &inner, a9]);
 
     match fxmss_pubkey_from_sig(
         leaf_index,
