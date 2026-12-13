@@ -84,7 +84,7 @@ dependencies = [
 [[package]]
 name = "airbender-codec"
 version = "0.3.0"
-source = "git+https://github.com/syscoin/airbender-platform?rev=1be25cd5a93ed40cba7669eba996b39688d64397#1be25cd5a93ed40cba7669eba996b39688d64397"
+source = "git+https://github.com/syscoin/airbender-platform?rev=f37faa56ac513ec8bdb452eaec8c9b4ce078bb7e#f37faa56ac513ec8bdb452eaec8c9b4ce078bb7e"
 dependencies = [
  "airbender-core",
  "bincode 2.0.1",
@@ -94,7 +94,7 @@ dependencies = [
 [[package]]
 name = "airbender-core"
 version = "0.3.0"
-source = "git+https://github.com/syscoin/airbender-platform?rev=1be25cd5a93ed40cba7669eba996b39688d64397#1be25cd5a93ed40cba7669eba996b39688d64397"
+source = "git+https://github.com/syscoin/airbender-platform?rev=f37faa56ac513ec8bdb452eaec8c9b4ce078bb7e#f37faa56ac513ec8bdb452eaec8c9b4ce078bb7e"
 dependencies = [
  "serde",
  "thiserror 2.0.18",
@@ -134,14 +134,14 @@ dependencies = [
 [[package]]
 name = "airbender-host"
 version = "0.3.0"
-source = "git+https://github.com/syscoin/airbender-platform?rev=1be25cd5a93ed40cba7669eba996b39688d64397#1be25cd5a93ed40cba7669eba996b39688d64397"
+source = "git+https://github.com/syscoin/airbender-platform?rev=f37faa56ac513ec8bdb452eaec8c9b4ce078bb7e#f37faa56ac513ec8bdb452eaec8c9b4ce078bb7e"
 dependencies = [
  "airbender-codec",
  "airbender-core",
- "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
  "prover_pipeline",
  "riscv_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
- "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2265,7 +2265,7 @@ checksum = "230c5f1ca6a325a32553f8640d31ac9b49f2411e901e427570154868b46da4f7"
 name = "binary_checker"
 version = "0.1.0"
 dependencies = [
- "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
 ]
 
 [[package]]
@@ -2422,6 +2422,15 @@ version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
  "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+ "unroll",
+]
+
+[[package]]
+name = "blake2s_u32"
+version = "0.1.0"
+source = "git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04#cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
  "unroll",
 ]
 
@@ -2779,6 +2788,15 @@ version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
 dependencies = [
  "seq-macro",
+]
+
+[[package]]
+name = "common_constants"
+version = "0.1.0"
+source = "git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04#cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04"
+dependencies = [
+ "seq-macro",
+ "serde",
 ]
 
 [[package]]
@@ -3916,6 +3934,16 @@ source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7
 dependencies = [
  "rand 0.9.4",
  "seq-macro",
+ "serde",
+]
+
+[[package]]
+name = "field"
+version = "0.1.0"
+source = "git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04#cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
+ "rand 0.9.4",
  "serde",
 ]
 
@@ -6092,7 +6120,7 @@ dependencies = [
 name = "oracle_provider"
 version = "0.1.0"
 dependencies = [
- "riscv_transpiler 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
+ "riscv_transpiler 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
  "zk_ee",
 ]
 
@@ -7896,21 +7924,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "riscv_common"
+version = "0.1.0"
+source = "git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04#cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04"
+dependencies = [
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
+ "seq-macro",
+]
+
+[[package]]
 name = "riscv_transpiler"
 version = "0.1.0"
 source = "git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1#b18faac88d4e50c3badb10bd98eab1dc9d50f3a7"
 dependencies = [
- "addr2line",
  "blake2s_u32 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "capstone",
  "common_constants 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "dynasmrt 5.1.0",
  "field 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
- "inferno",
  "keccak 0.1.6",
  "object",
  "rand 0.9.4",
- "rayon",
  "riscv_common 0.1.0 (git+https://github.com/matter-labs/zksync-airbender?tag=v0.7.0-rc.1)",
  "ruint",
  "seq-macro",
@@ -7937,6 +7971,30 @@ dependencies = [
  "serde",
  "serde-big-array",
  "worker 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3)",
+]
+
+[[package]]
+name = "riscv_transpiler"
+version = "0.1.0"
+source = "git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04#cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04"
+dependencies = [
+ "addr2line",
+ "blake2s_u32 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
+ "capstone",
+ "common_constants 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
+ "dynasmrt 5.1.0",
+ "field 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
+ "inferno",
+ "keccak 0.1.6",
+ "object",
+ "rand 0.9.4",
+ "rayon",
+ "riscv_common 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
+ "ruint",
+ "seq-macro",
+ "serde",
+ "serde-big-array",
+ "worker 0.1.0 (git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04)",
 ]
 
 [[package]]
@@ -10562,6 +10620,15 @@ dependencies = [
 name = "worker"
 version = "0.1.0"
 source = "git+https://github.com/syscoin/zksync-airbender?rev=4f9464a3252e11c8c7f5cb4e355fff59117492b3#4f9464a3252e11c8c7f5cb4e355fff59117492b3"
+dependencies = [
+ "num_cpus",
+ "rayon",
+]
+
+[[package]]
+name = "worker"
+version = "0.1.0"
+source = "git+https://github.com/syscoin/zksync-airbender?rev=cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04#cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04"
 dependencies = [
  "num_cpus",
  "rayon",

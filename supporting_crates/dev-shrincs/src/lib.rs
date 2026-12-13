@@ -47,6 +47,7 @@ pub mod fixed;
 pub mod fxmss;
 pub mod hash;
 pub mod params;
+mod sha256_prefix;
 pub mod stateless;
 pub mod wots;
 
