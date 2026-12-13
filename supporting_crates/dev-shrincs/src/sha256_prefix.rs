@@ -102,8 +102,8 @@ impl SeedPrefix {
         compress_block(&mut state, &block);
 
         let mut out = [0u8; N];
-        for (chunk, word) in out.chunks_exact_mut(4).zip(state) {
-            chunk.copy_from_slice(&word.to_be_bytes());
+        for (chunk, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
+            *chunk = word.to_be_bytes();
         }
         out
     }
