@@ -59,14 +59,11 @@ fn payload(address: &[u8; 20], limit: u64, explicit: bool) -> Vec<u8> {
         claim[63] = 2;
     }
     claim[64..].copy_from_slice(&[1, 2, 3]);
-    let frame = list(&[
-        encode(3u8),
-        encode(0u8),
-        encode(address.as_slice()),
-        list(&[encode(limit), encode(0u8)]),
-        encode(0u8),
-        encode(claim.as_slice()),
-    ]);
+    proof_payload(address, limit, &claim)
+}
+
+fn proof_payload(address: &[u8; 20], limit: u64, claim: &[u8]) -> Vec<u8> {
+    let frame = frame(3, 0, address, limit, claim);
     let mut result = vec![6];
     result.extend(list(&[
         encode(FIXTURE_CHAIN_ID),
@@ -524,7 +521,41 @@ fn run() {
         )
         .unwrap();
         assert_eq!(ok, expected);
+        BaseResources::FORMAL_INFINITE.diff(resources)
     };
+    #[cfg(feature = "zksys-5757")]
+    {
+        use dev_shrincs::{
+            hash::{HashSuite, Sha256},
+            Structure,
+        };
+        use zk_ee::system::Computational;
+
+        let target = B160::from_limbs([0x0102, 0, 0]).to_be_bytes();
+        let (sk, pk) = dev_shrincs::keygen(&[0x57; 48], Structure::unbalanced(255)).unwrap();
+        // An explicit digest isolates the verifier charge and stays valid
+        // across both execution limits.
+        let digest = [0x57; 32];
+        for (depth, gas, native) in [
+            (1u8, 10_100, 1_000_000),
+            (8, 10_100, 1_000_000),
+            (9, 20_100, 2_000_000),
+            (255, 20_100, 2_000_000),
+            (0, 80_100, 8_000_000),
+        ] {
+            let counter = depth.checked_sub(1).map(u64::from);
+            let signature = dev_shrincs::sign(&digest, b"", &sk, counter, None).unwrap();
+            assert_eq!(signature[0], 255 - depth);
+            let mut claim = Sha256::digest(&[&pk]).to_vec();
+            claim.extend(digest);
+            claim.extend(pk);
+            claim.extend(signature);
+            let charged = verify_native(&proof_payload(&target, gas, &claim), true);
+            assert_eq!(charged.ergs().0, gas * 256);
+            assert_eq!(charged.native().as_u64(), native);
+            verify_native(&proof_payload(&target, gas - 1, &claim), false);
+        }
+    }
     #[cfg(not(feature = "zksys-5757"))]
     let signatures = [
         include_str!("fixtures/pali-proxy-548.hex")
