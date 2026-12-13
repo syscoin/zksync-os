@@ -1,5 +1,5 @@
 # SYSCOIN: Both the installed program and the direct-settlement recursion identity must match.
-guest_source = "b5878cf67e4cf614ab96c7f3419f379cb8142cd6"
+guest_source = "34194ed65f27c15beb460c536b4ee3474fdb641d"
 l2_chain_id = 5757
 settlement_chain_id = 57
 da_scheme = 5
@@ -7,17 +7,17 @@ bootloader_marker_slot = "0678b576bbd3b9af1682ceb1adf154bbfad21b773c6a087fc156df
 bootloader_marker_value = "f720218fa28ba623de48c9dcd9154cc40bbd14e2ece3b88479e0ea898b23f720"
 
 [artifacts]
-"app.bin" = "deb78be7b5dc21190512e6a8767583ff4ef7919049eb06bce3832caf9ee2cabc"
-"app.text" = "77db6bba01487dd72bb1ae5dd1a976c1d97411a8d451afe1a4e5c786e8709508"
-"app.elf" = "4f14d3f4e802be5f8dd478c2891176d225bbdb70710438d2337db64803604900"
+"app.bin" = "4db4cdfeb7ea2039bc687962bed9eb1e511d5baf14f5d4bd268e04b6e3375ae3"
+"app.text" = "037ed107b3d5bf0102a1e3ee162d28adcdb94d11bb5cd3e3888257b05b917481"
+"app.elf" = "e208ce1fc0b6b61e0329713220dc3809b84d085405e0420d12922034cae31767"
 
 [worker]
 proof_profile = "native-ext6-nc1"
-revision = "812b3e10c2ed66792c2cbd168829ea5a34c35c97"
-full_statement_verifiers_git_tree = "b49ab54cb2846b937d751657dd12d805b8f1b6f2"
+revision = "cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04"
+full_statement_verifiers_git_tree = "e40573448bd6d85d179e59eaacf73ed0f18f7376"
 soundness_mode = "ethproofs-soundcalc"
 unrolled_prefix_layers = 1
-program_hash = "8ca98444932b542ede277a417ec5a2b597551046a4578669c83f2b34ec2d3f4d"
-base_end_params_le = "e82e5a31c7c7070b06cb177e73774357d4f4065c88de43a987d14d76edc770a4"
-recursion_hash = "55d730000f79c76d92264416171db191e65dc60c08a965710a2a33398937b227"
-trusted_params_sha256 = "ca297d66db070a7b136f1e0bc870b732e1a291867d6b04e0201a66ea8f44faf2"
+program_hash = "3a699a3da9dd97e4c636cdbeccebe008a14868c90cc22c5b6eb64c9091bd5d16"
+base_end_params_le = "a1d11ad61eae6009e23103a407307de9388df90bb7f1733cfcb8bb0c45aaad1f"
+recursion_hash = "923addb7af69f5d66778eab877c1166f9d1207915e9c859bcb4a5852a7b11d68"
+trusted_params_sha256 = "857f09dfd0c9133d91ca98d6c97cd762740ba8d0113728252ac6aa08110c234f"
