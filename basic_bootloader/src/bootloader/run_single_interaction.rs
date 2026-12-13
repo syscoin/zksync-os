@@ -207,14 +207,24 @@ where
         };
         let ergs = Ergs(frame.execution_limit * evm_interpreter::ERGS_PER_GAS);
         resources.charge(&S::Resources::from_ergs(ergs))?;
-        // This protocol verifier is warm at frame entry and has a fixed base cost.
-        if frame.execution_limit < 100 + 250_000 {
+        // The signed limit includes warm access. Keep its 5757 price fixed at
+        // 100 native units per gas, independent of the block's fee quote.
+        #[cfg(feature = "zksys-5757")]
+        let (base_gas, native) = {
+            let Some(cost) =
+                system_hooks::call_hooks::dev_shrincs_claim::zksys_claim_native(witness)
+            else {
+                return Ok(false);
+            };
+            (cost / 100, cost)
+        };
+        #[cfg(not(feature = "zksys-5757"))]
+        let (base_gas, native) = (250_000, crate::bootloader::constants::LOCAL_CLAIM_NATIVE);
+        if frame.execution_limit < 100 + base_gas {
             return Ok(false);
         }
         resources.charge(&S::Resources::from_native(
-            <S::Resources as Resources>::Native::from_computational(
-                crate::bootloader::constants::LOCAL_CLAIM_NATIVE,
-            ),
+            <S::Resources as Resources>::Native::from_computational(native),
         ))?;
         let default_digest;
         let digest = if claim[32..] == [0; 32] {
