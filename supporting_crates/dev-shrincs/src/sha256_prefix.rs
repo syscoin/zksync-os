@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Candidate allocation-free SHA-256 prefix/tail path for native SHRINCS.
-//! Uses the portable V32 SLH-DSA verifier's padding/midstate design. Its
-//! compressor can be swapped without changing any SHA-256 inputs or outputs.
+//! Reuse the public-seed SHA-256 midstate for each SHRINCS node.
 use crate::params::N;
 
-// Only the lab machine supports this CSR. Host tests use the standard
-// compressor to check the padding and chaining separately.
 #[cfg(target_arch = "riscv32")]
 #[inline(always)]
 fn compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
@@ -21,7 +17,7 @@ fn compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
     }
     for group in 0u32..16 {
         // SAFETY: Both aligned, disjoint locals stay live throughout this call.
-        // The lab CSR applies 4 rounds, reads and writes both buffers, and
+        // The CSR applies 4 rounds, reads and writes both buffers, and
         // advances the schedule by 4 words. No registers are written.
         unsafe {
             core::arch::asm!(
@@ -56,12 +52,14 @@ const IV: [u32; 8] = [
     0x5be0_cd19,
 ];
 
-pub(super) struct PrefixCandidate([u32; 8]);
+pub(super) struct SeedPrefix([u32; 8]);
 
-impl PrefixCandidate {
-    pub(super) fn new(prefix: &[u8; 64]) -> Self {
+impl SeedPrefix {
+    pub(super) fn new(pk_seed: &[u8; N]) -> Self {
+        let mut prefix = [0; 64];
+        prefix[..N].copy_from_slice(pk_seed);
         let mut state = IV;
-        compress_block(&mut state, prefix);
+        compress_block(&mut state, &prefix);
         Self(state)
     }
 
@@ -121,7 +119,7 @@ mod tests {
         for seed_byte in [0, 0x52, 0xff] {
             let mut seed_block = [0; 64];
             seed_block[..N].fill(seed_byte);
-            let candidate = PrefixCandidate::new(&seed_block);
+            let prefix = SeedPrefix::new(&[seed_byte; N]);
             let reference = |parts: &[&[u8]]| {
                 let (adrs, parts) = parts.split_first().unwrap();
                 let mut full = Sha256::new_with_prefix(seed_block);
@@ -129,7 +127,7 @@ mod tests {
                 for part in parts {
                     full.update(part);
                 }
-                assert_eq!(candidate.hash(adrs, parts)[..], full.finalize()[..N]);
+                assert_eq!(prefix.hash(adrs, parts)[..], full.finalize()[..N]);
             };
             let address = [0xad; 22];
             let node = [0x1f; N];

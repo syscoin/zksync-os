@@ -47,8 +47,7 @@ pub mod fixed;
 pub mod fxmss;
 pub mod hash;
 pub mod params;
-#[cfg(all(feature = "sha256-group4", any(target_arch = "riscv32", test)))]
-mod sha256_prefix_candidate;
+mod sha256_prefix;
 pub mod stateless;
 pub mod wots;
 

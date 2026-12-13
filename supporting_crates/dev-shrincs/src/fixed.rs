@@ -1,6 +1,7 @@
 //! Allocator-free verification of the draft SHA256 profile with empty context.
 //! Array lengths follow the fixed draft parameters. The reference signer and
 //! generic FIPS parameter sets live in the other modules.
+use crate::sha256_prefix::SeedPrefix;
 use crate::{
     adrs::*,
     fxmss::index_fits,
@@ -8,28 +9,8 @@ use crate::{
     params::*,
     PublicKey,
 };
-#[cfg(not(all(feature = "sha256-group4", any(target_arch = "riscv32", test))))]
-use sha2::{Digest, Sha256 as Hasher};
-// Clone the full, unfinalized SHA-256 public-seed block.
-#[cfg(not(all(feature = "sha256-group4", any(target_arch = "riscv32", test))))]
-struct SeedPrefix(Hasher);
-#[cfg(not(all(feature = "sha256-group4", any(target_arch = "riscv32", test))))]
+
 impl SeedPrefix {
-    fn new(pk_seed: &[u8; N]) -> Self {
-        let mut block = [0; 64];
-        block[..N].copy_from_slice(pk_seed);
-        Self(Hasher::new_with_prefix(block))
-    }
-
-    fn hash(&self, adrs: &[u8], parts: &[&[u8]]) -> Hash {
-        let mut hash = self.0.clone();
-        hash.update(adrs);
-        for part in parts {
-            hash.update(part);
-        }
-        hash.finalize()[..N].try_into().unwrap()
-    }
-
     fn parent(&self, adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
         self.hash(adrs.as_bytes(), &[left, right])
     }
@@ -293,33 +274,7 @@ pub fn verify(message: &[u8], sig: &[u8], pk: &PublicKey) -> bool {
     }
 }
 
-// The experimental compressor is selected here so that the stock path keeps
-// the source locations embedded in the pinned 5757 guest's panic metadata.
-#[cfg(all(feature = "sha256-group4", any(target_arch = "riscv32", test)))]
-struct SeedPrefix(crate::sha256_prefix_candidate::PrefixCandidate);
-
-#[cfg(all(feature = "sha256-group4", any(target_arch = "riscv32", test)))]
-impl SeedPrefix {
-    fn new(pk_seed: &[u8; N]) -> Self {
-        let mut block = [0; 64];
-        block[..N].copy_from_slice(pk_seed);
-        Self(crate::sha256_prefix_candidate::PrefixCandidate::new(&block))
-    }
-
-    fn hash(&self, adrs: &[u8], parts: &[&[u8]]) -> Hash {
-        self.0.hash(adrs, parts)
-    }
-
-    fn parent(&self, adrs: &Adrs, left: &[u8], right: &[u8]) -> Hash {
-        self.hash(adrs.as_bytes(), &[left, right])
-    }
-
-    fn one(&self, adrs: &Adrs, node: &[u8]) -> Hash {
-        self.hash(adrs.as_bytes(), &[node])
-    }
-}
-
-#[cfg(all(test, feature = "sha256-group4", not(target_arch = "riscv32")))]
+#[cfg(all(test, not(target_arch = "riscv32")))]
 mod tests {
     use super::*;
 
