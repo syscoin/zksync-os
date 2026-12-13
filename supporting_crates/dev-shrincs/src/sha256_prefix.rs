@@ -64,55 +64,81 @@ impl SeedPrefix {
     }
 
     pub(super) fn hash(&self, adrs: &[u8], parts: &[&[u8]]) -> [u8; N] {
-        let mut state = self.0;
         let parts = core::iter::once(adrs).chain(parts.iter().copied());
-        let suffix_len: usize = parts.clone().map(<[u8]>::len).sum();
-        let bit_len = ((64 + suffix_len) as u64 * 8).to_be_bytes();
-        let mut block = [0u8; 64];
-        let mut used = 0;
-        if suffix_len <= 55 {
-            // F, H and WOTS+C grinding all fit the first padded tail block.
-            for part in parts {
-                block[used..used + part.len()].copy_from_slice(part);
-                used += part.len();
-            }
-            block[used] = 0x80;
-        } else {
-            // WOTS/FORS aggregation streams the remaining bytes and pads once.
-            for mut part in parts {
-                while !part.is_empty() {
-                    let take = part.len().min(64 - used);
-                    block[used..used + take].copy_from_slice(&part[..take]);
-                    used += take;
-                    part = &part[take..];
-                    if used == 64 {
-                        compress_block(&mut state, &block);
-                        block = [0u8; 64];
-                        used = 0;
-                    }
+        finish(self.0, 64, parts)
+    }
+}
+
+// Message binding starts at the SHA-256 IV and uses the full digest.
+pub(super) fn digest(parts: &[&[u8]]) -> [u8; 32] {
+    finish(IV, 0, parts.iter().copied())
+}
+
+fn finish<'a, const OUT: usize>(
+    mut state: [u32; 8],
+    prefix_len: usize,
+    parts: impl Iterator<Item = &'a [u8]> + Clone,
+) -> [u8; OUT] {
+    let suffix_len: usize = parts.clone().map(<[u8]>::len).sum();
+    let bit_len = ((prefix_len + suffix_len) as u64 * 8).to_be_bytes();
+    let mut block = [0u8; 64];
+    let mut used = 0;
+    if suffix_len <= 55 {
+        // F, H and WOTS+C grinding all fit the first padded tail block.
+        for part in parts {
+            block[used..used + part.len()].copy_from_slice(part);
+            used += part.len();
+        }
+        block[used] = 0x80;
+    } else {
+        // WOTS/FORS aggregation streams the remaining bytes and pads once.
+        for mut part in parts {
+            while !part.is_empty() {
+                let take = part.len().min(64 - used);
+                block[used..used + take].copy_from_slice(&part[..take]);
+                used += take;
+                part = &part[take..];
+                if used == 64 {
+                    compress_block(&mut state, &block);
+                    block = [0u8; 64];
+                    used = 0;
                 }
             }
-            block[used] = 0x80;
-            if used >= 56 {
-                compress_block(&mut state, &block);
-                block = [0u8; 64];
-            }
         }
-        block[56..].copy_from_slice(&bit_len);
-        compress_block(&mut state, &block);
-
-        let mut out = [0u8; N];
-        for (chunk, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
-            *chunk = word.to_be_bytes();
+        block[used] = 0x80;
+        if used >= 56 {
+            compress_block(&mut state, &block);
+            block = [0u8; 64];
         }
-        out
     }
+    block[56..].copy_from_slice(&bit_len);
+    compress_block(&mut state, &block);
+
+    let mut out = [0u8; OUT];
+    for (chunk, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
+        *chunk = word.to_be_bytes();
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn message_binding_matches_sha256_across_block_boundaries() {
+        let bytes: [u8; 193] = core::array::from_fn(|i| i as u8);
+        for n in 0..=bytes.len() {
+            let data = &bytes[..n];
+            let (first, rest) = data.split_at(n.min(16));
+            let (second, last) = rest.split_at(rest.len().min(48));
+            assert_eq!(
+                digest(&[first, second, &[], last])[..],
+                Sha256::digest(data)[..]
+            );
+        }
+    }
 
     #[test]
     fn prefix_tails_match_full_reference_for_shrincs_and_sha_padding_boundaries() {
