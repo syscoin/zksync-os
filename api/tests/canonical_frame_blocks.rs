@@ -106,17 +106,17 @@ fn check_on_dedicated_stack(reference: &'static str) {
 
 #[cfg(feature = "zksys-5757")]
 #[test]
-fn prepaid_pali_first_payment_requires_the_deployed_tank() {
+fn prepaid_pali_payments_require_the_deployed_tank() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
-        .spawn(check_first_payment)
+        .spawn(check_prepaid_pair)
         .unwrap()
         .join()
         .unwrap();
 }
 
 #[cfg(feature = "zksys-5757")]
-fn check_first_payment() {
+fn check_prepaid_pair() {
     use alloy::{
         consensus::{SignableTransaction, TxEip1559, TxEnvelope},
         primitives::{keccak256, Signature, TxKind},
@@ -124,8 +124,11 @@ fn check_first_payment() {
     use forward_system::run::simulate_tx;
     use zksync_os_api::{frame_receipt::FrameFeeAsset, helpers::encode_envelope_2718};
     use zksync_os_interface::types::ExecutionResult;
-    let raw = hex::decode(include_str!("fixtures/pali-5757-prepaid.hex").trim()).unwrap();
-    let tx = FrameTransaction::decode(&raw).unwrap();
+    let pair: Vec<_> = include_str!("fixtures/pali-5757-prepaid.hex")
+        .lines()
+        .map(|line| hex::decode(line).unwrap())
+        .collect();
+    let tx = FrameTransaction::decode(&pair[0]).unwrap();
     let sender = *tx.header().sender;
     let from = Address::from(sender);
     let app = tx.frames().last().unwrap();
@@ -135,8 +138,9 @@ fn check_first_payment() {
     let config = ChainConfig::new(profile::ZKSYS_CHAIN_ID, false, 1 << 24).unwrap();
     let ctx = BlockContext {
         eip1559_basefee: U256::from(1000),
-        native_price: U256::ONE,
-        pubdata_price: U256::ONE,
+        // Match the sequencer default of 100 native units per gas.
+        native_price: U256::from(10),
+        pubdata_price: U256::from(10),
         blob_fee: U256::ONE,
         coinbase: B160::from_be_bytes(coinbase),
         ..BlockContext::new_for_test()
@@ -148,9 +152,9 @@ fn check_first_payment() {
     };
     let mut reference: Value =
         serde_json::from_str(include_str!("fixtures/eels-pali-5757-value-blocks.json")).unwrap();
-    // Use the actual factory and account implementation. The APP probe records the transfer amount.
+    // Use the actual factory and account implementation. The APP probe adds both transfer amounts.
     reference["alloc"][hex::encode_prefixed(token)] = serde_json::json!({
-        "nonce":"0x1", "balance":"0x0", "storage":{}, "code":"0x6024355f5500"
+        "nonce":"0x1", "balance":"0x0", "storage":{}, "code":"0x6024355f54015f5500"
     });
     let runtime = include_str!("fixtures/v32-zksys-tank.hex").trim();
     assert_eq!(
@@ -210,7 +214,10 @@ fn check_first_payment() {
             tree,
             pre,
             TxListSource {
-                transactions: vec![EncodedTx::Rlp(raw.clone(), from)].into(),
+                transactions: pair
+                    .iter()
+                    .map(|raw| EncodedTx::Rlp(raw.clone(), from))
+                    .collect(),
             },
             NoFriProofSidecar,
             None,
@@ -221,24 +228,32 @@ fn check_first_payment() {
         .unwrap();
         if code != runtime {
             assert!(
-                out.tx_results[0].is_err()
+                out.tx_results.iter().all(Result::is_err)
                     && receipts.is_empty()
                     && out.frame_fee_payments.is_empty()
             );
             continue;
         }
-        let result = out.tx_results[0].as_ref().unwrap();
-        assert!(matches!(
-            result.execution_result,
-            ExecutionResult::Success(_)
-        ));
-        let [(0, hash, fee)] = out.frame_fee_payments.as_slice() else {
-            panic!("expected one fee")
-        };
-        assert_eq!(hash.0, tx.transaction_hash());
-        assert_eq!(fee.asset(), FrameFeeAsset::PrepaidZkSys { tank });
-        assert_eq!(fee.payer(), B160::from_be_bytes(sender));
-        assert_eq!(fee.reserved(), fee.base() + fee.tip() + fee.refund());
+        assert_eq!(receipts.len(), 2);
+        assert_eq!(out.frame_fee_payments.len(), 2);
+        let (mut base, mut tips) = (U256::ZERO, U256::ZERO);
+        for (i, hash, fee) in &out.frame_fee_payments {
+            assert!(matches!(
+                out.tx_results[*i].as_ref().unwrap().execution_result,
+                ExecutionResult::Success(_)
+            ));
+            assert_eq!(
+                hash.0,
+                FrameTransaction::decode(&pair[*i])
+                    .unwrap()
+                    .transaction_hash()
+            );
+            assert_eq!(fee.asset(), FrameFeeAsset::PrepaidZkSys { tank });
+            assert_eq!(fee.payer(), B160::from_be_bytes(sender));
+            assert_eq!(fee.reserved(), fee.base() + fee.tip() + fee.refund());
+            base += fee.base();
+            tips += fee.tip();
+        }
         let read = |address, slot| {
             let key = derive_flat_storage_key(&address, &Bytes32::from_array(slot)).as_u8_array();
             U256::from_be_bytes(
@@ -251,13 +266,10 @@ fn check_first_payment() {
             )
         };
         let funded = U256::from(10_000_000_000u64);
-        assert_eq!(
-            read(tank, fixed(&credit(sender))),
-            funded - fee.base() - fee.tip()
-        );
-        assert_eq!(read(tank, fixed(&credit(coinbase))), fee.tip());
-        assert_eq!(read(tank, U256::ONE.to_be_bytes()), funded - fee.base());
-        assert_eq!(read(B160::from_be_bytes(token), [0; 32]), U256::from(77));
+        assert_eq!(read(tank, fixed(&credit(sender))), funded - base - tips);
+        assert_eq!(read(tank, fixed(&credit(coinbase))), tips);
+        assert_eq!(read(tank, U256::ONE.to_be_bytes()), funded - base);
+        assert_eq!(read(B160::from_be_bytes(token), [0; 32]), U256::from(154));
     }
 }
 
