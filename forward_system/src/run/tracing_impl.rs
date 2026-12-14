@@ -70,8 +70,9 @@ impl<'a, T: zksync_os_interface::tracing::EvmTracer, S: EthereumLikeTypes> Trace
     fn after_execution_frame_completed(&mut self, result: Option<(&S::Resources, &CallResult<S>)>) {
         let result = result.map(|(resources, call_result)| {
             let call_result = match call_result {
+                // Creating a recipient can exhaust Frame state gas after the entry callback.
                 CallResult::PreparationStepFailed => {
-                    panic!("Should not happen") // ZKsync OS should not call tracer in this case
+                    zksync_os_interface::tracing::CallResult::Failed { returndata: &[] }
                 }
                 CallResult::Failed { return_values } => {
                     zksync_os_interface::tracing::CallResult::Failed {

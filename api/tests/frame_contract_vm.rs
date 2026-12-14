@@ -17,7 +17,7 @@ use basic_system::system_implementation::flat_storage_model::{
 use forward_system::{
     run::{
         make_oracle_for_proofs_and_dumps,
-        test_impl::{InMemoryPreimageSource, InMemoryTree},
+        test_impl::{interface_tracer, InMemoryPreimageSource, InMemoryTree},
         BlockContext, NoFriProofSidecar,
     },
     system::system_types::ForwardRunningSystem,
@@ -395,7 +395,8 @@ fn run() {
             memory.reborrow(),
             &envelope,
             &mut resources,
-            &mut NopTracer::default(),
+            // The Server routes even its no-op tracer through the interface adapter.
+            &mut interface_tracer(&mut zksync_os_interface::tracing::NopTracer),
             &mut NopTxValidator,
         )
         .unwrap()
