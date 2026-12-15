@@ -208,9 +208,9 @@ mod da_commitment_scheme {
     //! Unit tests for DA commitment scheme + DA mode validation.
     //!
     //! `DACommitmentScheme::try_from`/`PubdataContent::try_from` validate oracle-provided
-    //! ids. Only scheme values 0-4 and mode values 0-1 are valid; invalid ids are
-    //! rejected. Note: these are only read in PROOF_ENV, so they are tested at the
-    //! type level rather than through the full execution path.
+    //! ids. SYSCOIN: Scheme 5 selects PoDA. Content mode is a separate field.
+    //! These conversions are checked directly because the oracle reads only
+    //! run in PROOF_ENV.
 
     use rig::zk_ee::common_structs::da_commitment_scheme::{DACommitmentScheme, PubdataContent};
 
@@ -236,16 +236,18 @@ mod da_commitment_scheme {
             DACommitmentScheme::try_from(4u8),
             Ok(DACommitmentScheme::BlobsZKsyncOS)
         );
+        assert_eq!(
+            DACommitmentScheme::try_from(5u8),
+            Ok(DACommitmentScheme::SyscoinPoDA)
+        );
+        assert_eq!(DACommitmentScheme::SyscoinPoDA as u8, 5);
     }
 
     #[test]
     fn test_da_commitment_scheme_rejects_invalid_ids() {
-        // Value just above the valid range (logs-only is no longer a scheme; it is a DA mode)
-        assert!(DACommitmentScheme::try_from(5u8).is_err());
-        // Middle of invalid range
-        assert!(DACommitmentScheme::try_from(128u8).is_err());
-        // Maximum u8 value
-        assert!(DACommitmentScheme::try_from(255u8).is_err());
+        for id in 6..=u8::MAX {
+            assert!(DACommitmentScheme::try_from(id).is_err(), "scheme {id}");
+        }
     }
 
     #[test]

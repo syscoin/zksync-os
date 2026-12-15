@@ -100,12 +100,19 @@ assumption.
 
 ## CI
 
-`.github/workflows/bench.yml` runs the full pipeline on each PR:
-checkout merge-base → bench-base, checkout head → bench-head, then
-`compare` step composes a comparison comment from
-`compare_*` and `join_*` script outputs. Script failures are surfaced
-via explicit `_… failed; see CI logs._` markers in the PR comment
-rather than silently dropping tables.
+[`bench.yml`](../.github/workflows/bench.yml) benchmarks the pull request
+commit and normally compares it with the merge base. The report identifies
+both revisions. Keccak and blob DA tables show how many blocks have matching
+measurements. Averages use only matched blocks for that mode. Missing data
+remains visible, and an empty comparison gives no estimate of a speedup.
+
+In `syscoin/zksync-os` the fork point `e43a695c` predates both the v33 build
+action and the benchmark fixtures. For that merge base only, the workflow
+uses the [v33 revision before the metering changes](https://github.com/syscoin/zksync-os/commit/1f44f31477d409b53adc017ac59673550b6f7eb6).
+It checks that this reference is an ancestor of the PR commit and that the
+block files in `tests/instances/eth_runner/blocks` are byte-identical.
+Read those numbers as a comparison within v33. They cannot establish a
+speedup over the default branch.
 
 ## Key files
 

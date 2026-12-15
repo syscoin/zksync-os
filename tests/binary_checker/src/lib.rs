@@ -3,7 +3,7 @@ mod tests {
     use std::{io::Read, path::PathBuf, str::FromStr};
 
     use riscv_transpiler::ir::{
-        simple_instruction_set::{preprocess_bytecode, InstructionName},
+        simple_instruction_set::{preprocess_bytecode_for_setup_and_execution, InstructionName},
         FullUnsignedMachineDecoderConfig,
     };
 
@@ -27,47 +27,29 @@ mod tests {
             .collect()
     }
 
-    fn verify_binary(app: &str) {
-        let text_section = read_text_section(app);
+    // Rust emits this marker in unreachable code when using panic=abort.
+    const CANONICAL_UNIMP: u32 = 0xc0001073;
 
-        // Decode the text section with our MOP-aware decoder options;
-        // any slot that ends up as `InstructionName::Illegal` is an
-        // opcode the simulator would not recognize.
-        //
-        // Two classes of `Illegal` decodes are expected and benign:
-        //
-        //   1. Delegation fillers. The decoder compresses Blake2s /
-        //      BigInt / KeccakSpecial5 CSR dispatches (a repeated
-        //      opcode) into a single `ZicsrDelegation` instruction and
-        //      leaves the N-1 filler slots as `Illegal`. We skip any
-        //      `Illegal` whose raw opcode matches the preceding slot.
-        //
-        //   2. Canonical UNIMP (`csrrw x0, cycle, x0` → `0xc0001073`).
-        //      The Rust compiler emits this on `-C panic=abort` to
-        //      mark unreachable code paths. It's never executed in a
-        //      well-formed run and airbender explicitly treats this
-        //      encoding as the canonical UNIMP marker.
-        const CANONICAL_UNIMP: u32 = 0xc0001073;
-
-        let instructions =
-            preprocess_bytecode::<FullUnsignedMachineDecoderConfig, true>(&text_section);
-        let illegal: Vec<(usize, u32)> = instructions
+    fn unsupported_opcodes(text: &[u32]) -> Vec<(usize, u32)> {
+        // SYSCOIN: The simulator forbids entry in the middle of a delegation.
+        // Keccak-f1600 changes CSR within one run, so repeated words cannot
+        // identify its continuations. Use the decoder's checked setup slots.
+        let (setup, execution) =
+            preprocess_bytecode_for_setup_and_execution::<FullUnsignedMachineDecoderConfig>(text);
+        execution
             .iter()
             .enumerate()
             .filter_map(|(pc, instr)| {
-                if instr.name != InstructionName::Illegal {
-                    return None;
-                }
-                let opcode = text_section[pc];
-                if opcode == CANONICAL_UNIMP {
-                    return None;
-                }
-                if pc > 0 && text_section[pc - 1] == opcode {
-                    return None;
-                }
-                Some((pc, opcode))
+                (instr.name == InstructionName::Illegal
+                    && setup[pc].name != InstructionName::ZicsrDelegation
+                    && text[pc] != CANONICAL_UNIMP)
+                    .then_some((pc, text[pc]))
             })
-            .collect();
+            .collect()
+    }
+
+    fn verify_binary(app: &str) {
+        let illegal = unsupported_opcodes(&read_text_section(app));
 
         if !illegal.is_empty() {
             for (pc, opcode) in &illegal {
@@ -75,6 +57,33 @@ mod tests {
             }
             panic!("Unsupported opcodes in binary");
         }
+    }
+
+    fn keccak_permutation() -> Vec<u32> {
+        use riscv_transpiler::common_constants::{keccak_f1600_call_csr, NUM_KECCAK_F1600_CALLS};
+        (0..NUM_KECCAK_F1600_CALLS)
+            .map(|i| (keccak_f1600_call_csr(i) << 20) | 0x1073)
+            .collect()
+    }
+
+    #[test]
+    fn keccak_continuations_can_change_csr() {
+        let mut text = keccak_permutation();
+        text.push(CANONICAL_UNIMP);
+        assert!(unsupported_opcodes(&text).is_empty());
+    }
+
+    #[test]
+    fn repeated_illegal_words_are_not_delegations() {
+        assert_eq!(unsupported_opcodes(&[0, 0]), vec![(0, 0), (1, 0)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "Keccak-f1600 run broken")]
+    fn malformed_keccak_run_is_rejected() {
+        let mut text = keccak_permutation();
+        text[5] = text[0];
+        unsupported_opcodes(&text);
     }
 
     #[test]

@@ -177,7 +177,8 @@ jobs:
                   ./dump_bin.sh --type singleblock-batch
                   ./dump_bin.sh --type multiblock-batch
             - name: Run binary checker
-              run: cargo test -p binary_checker -- --nocapture --ignored
+              # SYSCOIN: Exercise the delegation controls alongside both built guests.
+              run: cargo test --locked -p binary_checker -- --nocapture --include-ignored
 
     e2e_prove:
         name: e2e_prove
