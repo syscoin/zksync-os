@@ -339,7 +339,12 @@ where
                 Ok(data) => data,
                 Err(zk_ee::system::errors::system::SystemError::LeafRuntime(
                     zk_ee::system::errors::runtime::RuntimeError::OutOfErgs(_),
-                )) => return Ok(Some(false)),
+                )) => {
+                    // SYSCOIN: a cold surcharge can fail against a copy of the budget.
+                    // An exceptional halt must leave no execution gas for the caller.
+                    budget.exhaust_ergs();
+                    return Ok(Some(false));
+                }
                 Err(e) => return Err(e.into()),
             };
             if code.is_delegated.0

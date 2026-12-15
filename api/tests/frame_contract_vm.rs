@@ -355,7 +355,8 @@ fn run() {
     // Even an empty copy cannot read a PROOF frame. Current/future status is not observable.
     assert!(prefix(15, vec![proof(0x42)], vec![(15, 3)], 0).is_none());
     assert!(prefix(16, vec![proof(0x42)], vec![(16, 3)], 0).is_none());
-    let mut sequence = |before_payer: bool, values: &[u64], body: &[(u8, u8, u8, u64, &[u8])]| {
+    type BodyFrame<'a> = (u8, u8, u8, u64, &'a [u8]);
+    let mut with_limit = |gas: u64, before_payer: bool, values: &[u64], body: &[BodyFrame<'_>]| {
         let mut frames = vec![];
         let paying = frame(1, 3, &addr(18), 30_000, &[]);
         for (i, &(mode, flags, index, state, data)) in body.iter().enumerate() {
@@ -363,7 +364,7 @@ fn run() {
                 encode(mode),
                 encode(flags),
                 encode(addr(index).as_slice()),
-                list(&[encode(100_000u64), encode(state)]),
+                list(&[encode(gas), encode(state)]),
                 encode(values.get(i).copied().unwrap_or(0u64)),
                 encode(data),
             ]));
@@ -411,6 +412,34 @@ fn run() {
     };
     use basic_bootloader::bootloader::block_flow::zk::receipt::frame::Status::{
         Failed, Skipped, Success,
+    };
+    // SYSCOIN: failed target access consumes the execution limit and rolls back warmth.
+    let mut cold_charge = None;
+    for (gas, status, next_cost) in [
+        (500, Failed, 500),
+        (2_999, Failed, 2_999),
+        (3_000, Success, 100),
+    ] {
+        let tx = with_limit(gas, false, &[], &[(2, 0, 33, 0, &[]), (2, 0, 33, 0, &[])]);
+        let body = &tx.frames.results[1..];
+        assert_eq!(body.len(), 2);
+        for (r, spent) in body.iter().zip([gas, next_cost]) {
+            assert_eq!(
+                (r.status, r.execution, r.state, r.logs),
+                (status, spent, 0, 0)
+            );
+        }
+        let fees = tx.settlement;
+        assert_eq!(fees.block_execution_gas, fees.execution_gas);
+        assert_eq!(fees.gas_used, fees.execution_gas);
+        if status == Failed {
+            // The two limits have the same encoded length and intrinsic cost.
+            let overhead = fees.execution_gas - 2 * gas;
+            assert_eq!(*cold_charge.get_or_insert(overhead), overhead);
+        }
+    }
+    let mut sequence = |before_payer, values: &[u64], body: &[BodyFrame<'_>]| {
+        with_limit(100_000, before_payer, values, body)
     };
     let finished = sequence(
         false,
