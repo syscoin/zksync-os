@@ -90,11 +90,15 @@ jobs:
                   path: zksync_os/dist/canonical_frame_private/
                   if-no-files-found: error
 
+    # SYSCOIN: Bound parallel VM instances on the standard hosted CPU runner.
     tests:
         name: tests
-        runs-on: [matterlabs-ci-runner-high-performance]
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
+            RUST_TEST_THREADS: '1'
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: ./.github/actions/setup-toolchain
               with:
                   release-token: ${{ secrets.RELEASE_TOKEN }}
@@ -110,9 +114,12 @@ jobs:
               run: cargo test --release
     test_revm_consistency:
         name: revm consistency checker tests
-        runs-on: [matterlabs-ci-runner-high-performance]
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
+            RUST_TEST_THREADS: '1'
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: ./.github/actions/setup-toolchain
               with:
                   release-token: ${{ secrets.RELEASE_TOKEN }}
@@ -128,7 +135,10 @@ jobs:
               run: ZKSYNC_REVM_CONSISTENCY_CHECK=true ZKSYNC_RISC_V_RUN=false cargo test --release
     evm_state_tests:
         name: EF EVM state tests
-        runs-on: [matterlabs-ci-runner-high-performance]
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
+            RAYON_NUM_THREADS: '2'
         steps:
             - uses: actions/checkout@v4
             - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -153,9 +163,11 @@ jobs:
 
     verify_binary:
         name: Verify binary
-        runs-on: [matterlabs-ci-runner]
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: ./.github/actions/setup-toolchain
               with:
                   release-token: ${{ secrets.RELEASE_TOKEN }}
@@ -171,7 +183,7 @@ jobs:
         name: e2e_prove
         runs-on: [matterlabs-ci-runner-c3d]
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: ./.github/actions/setup-toolchain
               with:
                   release-token: ${{ secrets.RELEASE_TOKEN }}
@@ -194,7 +206,7 @@ jobs:
         if: false
         runs-on: [matterlabs-ci-runner-highmem]
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: ./.github/actions/setup-toolchain
               with:
                   release-token: ${{ secrets.RELEASE_TOKEN }}
@@ -210,7 +222,7 @@ jobs:
         name: cargo fmt
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   components: rustfmt
@@ -221,7 +233,7 @@ jobs:
         name: Clippy Lint Check
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   components: clippy
@@ -237,7 +249,7 @@ jobs:
         name: Clippy Lint Check (zksync_os)
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   components: clippy
@@ -291,10 +303,12 @@ jobs:
 
     run_fuzzer_regressions:
         name: Run fuzzer regressions
-        runs-on: [matterlabs-ci-runner]
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
         steps:
-            - uses: actions/checkout@v3
-            - uses: actions/setup-node@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+            - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
               with:
                   node-version: "20"
             - uses: ./.github/actions/setup-toolchain
@@ -328,7 +342,9 @@ jobs:
     check_app_bin:
         name: Check that binaries can be built
         needs: check_lockfile
-        runs-on: [matterlabs-ci-runner]
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
         steps:
             - uses: actions/checkout@v4
             - uses: ./.github/actions/setup-toolchain

@@ -9,6 +9,10 @@ env:
     ZKSYNC_RISC_V_RUN: true
     CI: true
     ZKSYNC_USE_CUDA_STUBS: true
+    # SYSCOIN: Profile one block at a time on the standard hosted runner.
+    CARGO_BUILD_JOBS: '2'
+    BENCH_BLOCK_JOBS: '1'
+    CARGO_INCREMENTAL: '0'
 
 # Cancel previous runs that might be caused by appbin update
 concurrency:
@@ -24,35 +28,42 @@ jobs:
       contents: read
     outputs:
       sha: ${{ steps.merge_base.outputs.sha }}
+      reference: ${{ steps.merge_base.outputs.reference }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Fetch branches
-        run: |
-          git remote add pr_repo ${{ github.event.pull_request.head.repo.clone_url }}
-          git fetch pr_repo ${{ github.event.pull_request.head.ref }}
-          git fetch origin ${{ github.event.pull_request.base.ref }}
-      - name: Compute merge-base
+      - name: Test comparison reporting
+        run: python3 -IB bench_scripts/test_render_pr_comment.py
+      - name: Select comparison revision
         id: merge_base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          base_ref=origin/${{ github.event.pull_request.base.ref }}
-          head_ref=pr_repo/${{ github.event.pull_request.head.ref }}
-          sha=$(git merge-base $base_ref $head_ref)
-          echo "sha=$sha"
-          echo "sha=$sha" >> $GITHUB_OUTPUT
+          sha=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          reference=$sha
+          # SYSCOIN: This old fork point has neither the v33 build action nor
+          # a single matching block. Compare the last pre-metering v33 build.
+          if [[ "$GITHUB_REPOSITORY" == syscoin/zksync-os && "$sha" == e43a695c90332d01df914a96332cdca07cf75c03 ]]; then
+            reference=1f44f31477d409b53adc017ac59673550b6f7eb6
+            git merge-base --is-ancestor "$reference" "$HEAD_SHA"
+            git diff --exit-code "$reference" "$HEAD_SHA" -- tests/instances/eth_runner/blocks
+            echo "Using v33 reference $reference. No comparable blocks at merge base $sha." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "reference=$reference" >> "$GITHUB_OUTPUT"
 
-  # Run benchmarks on the merge-base (base branch at divergence point).
   bench-base:
-    name: Bench base
+    name: Bench reference
     needs: merge-base
-    runs-on: [matterlabs-ci-runner-high-performance]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.merge-base.outputs.sha }}
+          ref: ${{ needs.merge-base.outputs.reference }}
           fetch-depth: 1
           submodules: recursive
       # The bench orchestration scripts (`bench_scripts/run_bench_side.sh`,
@@ -121,7 +132,7 @@ jobs:
   bench-head:
     name: Bench head
     needs: merge-base
-    runs-on: [matterlabs-ci-runner-high-performance]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -187,7 +198,7 @@ jobs:
   # Compare base and head results, post comment.
   compare:
     name: Compare results
-    needs: [bench-base, bench-head]
+    needs: [merge-base, bench-base, bench-head]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -204,7 +215,7 @@ jobs:
           path: head-results/
 
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
         with:
           python-version: '3.11'
 
@@ -245,12 +256,26 @@ jobs:
       - name: Generate comparison
         shell: bash
         id: comparison
-        # Comment rendering lives in `bench_scripts/render_pr_comment.sh`
-        # — see there for the section layout and the merge-base-fallback
-        # rationale (e.g. when only the head has a blobs `.bench` file).
+        env:
+          MERGE_BASE: ${{ needs.merge-base.outputs.sha }}
+          REFERENCE: ${{ needs.merge-base.outputs.reference }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           mkdir -p bench_results
-          bench_scripts/render_pr_comment.sh bench_results/comparison.md
+          bench_scripts/render_pr_comment.sh bench_results/body.md
+          {
+            if [[ "$REFERENCE" != "$MERGE_BASE" ]]; then
+              echo "**zkSYS v33 regression comparison**"
+              echo
+              echo "Base columns use v33 $REFERENCE before the gas metering changes. The merge base $MERGE_BASE predates these fixtures, so a main-branch comparison is unavailable."
+            else
+              echo "Merge base $MERGE_BASE"
+            fi
+            echo
+            echo "PR revision $HEAD_SHA"
+            echo
+            cat bench_results/body.md
+          } > bench_results/comparison.md
           # Also write to step output for direct comment.
           EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64)
           echo "result<<$EOF" >> $GITHUB_OUTPUT
