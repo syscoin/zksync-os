@@ -349,6 +349,16 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             self.charge_selfdestruct_beneficiary(system)?;
         }
 
+        // SYSCOIN: a failed beneficiary charge or a later atomic revert must
+        // leave no transfer in the receipt.
+        #[cfg(feature = "dev-frame-vm")]
+        system.emit_frame_transfer(
+            self.gas.resources_mut(),
+            &self.address,
+            &beneficiary,
+            &amount_transferred,
+        )?;
+
         tracer.evm_tracer().on_selfdestruct(
             beneficiary,
             amount_transferred,

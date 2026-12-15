@@ -2,7 +2,10 @@
 
 pub mod fee_tank;
 mod storage;
+use super::{errors::system::SystemError, EthereumLikeTypes, IOSubsystem, System};
+use crate::{execution_environment_type::ExecutionEnvironmentType, utils::Bytes32};
 use alloc::vec::Vec;
+use arrayvec::ArrayVec;
 use core::alloc::Allocator;
 use ruint::aliases::{B160, U256};
 pub use storage::FrameStorage;
@@ -116,5 +119,41 @@ impl<A: Allocator + Clone> FrameContext<A> {
             && (!execute || (!self.authority.sender_approved && address == self.sender))
             && (!pay
                 || (self.authority.payer.is_none() && (execute || self.authority.sender_approved)))
+    }
+}
+
+// SYSCOIN: EIP-7708 records native transfers in the current Frame journal.
+// NoEE charges native receipt work without billing a contract LOG opcode.
+impl<S: EthereumLikeTypes> System<S> {
+    pub fn emit_frame_transfer(
+        &mut self,
+        resources: &mut S::Resources,
+        from: &B160,
+        to: &B160,
+        amount: &U256,
+    ) -> Result<(), SystemError> {
+        if self.frame_transaction.is_none() || from == to || amount.is_zero() {
+            return Ok(());
+        }
+        let account_topic = |address: &B160| {
+            let mut bytes = [0u8; 32];
+            bytes[12..].copy_from_slice(&address.to_be_bytes::<20>());
+            Bytes32::from_array(bytes)
+        };
+        let mut topics = ArrayVec::new();
+        topics.push(Bytes32::from_array([
+            0xdd, 0xf2, 0x52, 0xad, 0x1b, 0xe2, 0xc8, 0x9b, 0x69, 0xc2, 0xb0, 0x68, 0xfc, 0x37,
+            0x8d, 0xaa, 0x95, 0x2b, 0xa7, 0xf1, 0x63, 0xc4, 0xa1, 0x16, 0x28, 0xf5, 0x5a, 0x4d,
+            0xf5, 0x23, 0xb3, 0xef,
+        ]));
+        topics.push(account_topic(from));
+        topics.push(account_topic(to));
+        self.io.emit_event(
+            ExecutionEnvironmentType::NoEE,
+            resources,
+            &B160::from_limbs([u64::MAX - 1, u64::MAX, u32::MAX as u64]),
+            &topics,
+            &amount.to_be_bytes::<32>(),
+        )
     }
 }

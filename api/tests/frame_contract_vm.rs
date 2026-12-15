@@ -158,6 +158,8 @@ fn run() {
         [&[0x73][..], &addr(40), &[0xff]].concat(),
         [&[0x73][..], &addr(40), &[0xff]].concat(),
         [&[0x73][..], &addr(41), &[0xff]].concat(),
+        // SYSCOIN: an existing contract targeting itself makes no transfer.
+        vec![0x30, 0xff],
     ];
     for (i, program) in programs.iter().enumerate() {
         let address = B160::from_be_bytes(addr(i as u8));
@@ -562,7 +564,16 @@ fn run() {
             assert_eq!((frame.status, frame.execution, frame.state), expected);
         }
         assert_eq!(tx.settlement.state_gas, 183_600);
+        // SYSCOIN: only the two funded transfers survive, including the
+        // second payment to the now-existing beneficiary.
+        assert_eq!(
+            body.iter().map(|f| f.logs).collect::<Vec<_>>(),
+            [0, 1, 1, 0]
+        );
     }
+    let same = sequence(false, &[], &[(2, 0, 31, 0, &[])]);
+    assert_eq!(same.frames.results[1].status, Success);
+    assert_eq!(same.frames.results[1].logs, 0);
     // SYSCOIN: an atomic sibling can undo a successful beneficiary allocation.
     let undo = sequence(false, &[], &[(2, 4, 28, 183_600, &[]), (2, 0, 20, 0, &[])]);
     let prior = &undo.frames.results[1];
@@ -572,6 +583,7 @@ fn run() {
     );
     assert_eq!(undo.frames.results[2].status, Failed);
     assert_eq!(undo.settlement.state_gas, 0);
+    assert_eq!(prior.logs, 0);
     for (limit, status, state) in [(20_002, Failed, 0), (20_003, Success, 183_600)] {
         let tx = with_limit(limit, false, &[], &[(2, 0, 28, 183_600, &[])]);
         let frame = &tx.frames.results[1];
@@ -580,6 +592,7 @@ fn run() {
             (status, limit, state)
         );
         assert_eq!(tx.settlement.state_gas, state);
+        assert_eq!(frame.logs, u32::from(status == Success));
     }
     let mut verify_native = |raw: &[u8], expected: bool| {
         let tx = FrameTransaction::decode(raw).unwrap();

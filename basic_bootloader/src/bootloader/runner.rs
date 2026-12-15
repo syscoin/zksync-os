@@ -413,32 +413,14 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
                 )
             }) {
             Ok(()) => {
+                // SYSCOIN: EIP-7708 places this transfer before any logs from the callee.
                 #[cfg(feature = "dev-frame-vm")]
-                if self.system.frame_transaction.is_some() && call_request.caller != target {
-                    // EIP-7708 records successful transfers before the recipient's logs. The
-                    // call journal drops this log if recipient execution later reverts.
-                    use zk_ee::utils::Bytes32;
-                    let account_topic = |address: &B160| {
-                        let mut bytes = [0u8; 32];
-                        bytes[12..].copy_from_slice(&address.to_be_bytes::<20>());
-                        Bytes32::from_array(bytes)
-                    };
-                    let mut topics = arrayvec::ArrayVec::new();
-                    topics.push(Bytes32::from_array([
-                        0xdd, 0xf2, 0x52, 0xad, 0x1b, 0xe2, 0xc8, 0x9b, 0x69, 0xc2, 0xb0, 0x68,
-                        0xfc, 0x37, 0x8d, 0xaa, 0x95, 0x2b, 0xa7, 0xf1, 0x63, 0xc4, 0xa1, 0x16,
-                        0x28, 0xf5, 0x5a, 0x4d, 0xf5, 0x23, 0xb3, 0xef,
-                    ]));
-                    topics.push(account_topic(&call_request.caller));
-                    topics.push(account_topic(&target));
-                    self.system.io.emit_event(
-                        ExecutionEnvironmentType::NoEE,
-                        &mut call_request.available_resources,
-                        &B160::from_limbs([u64::MAX - 1, u64::MAX, u32::MAX as u64]),
-                        &topics,
-                        &call_request.nominal_token_value.to_be_bytes::<32>(),
-                    )?;
-                }
+                self.system.emit_frame_transfer(
+                    &mut call_request.available_resources,
+                    &call_request.caller,
+                    &target,
+                    &call_request.nominal_token_value,
+                )?;
                 Ok(true)
             }
             Err(e) => {
