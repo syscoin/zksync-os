@@ -25,7 +25,6 @@ use storage_models::common_structs::StorageCacheModel;
 use storage_models::common_structs::StorageModel;
 use zk_ee::system::errors::internal::InternalError;
 use zk_ee::system::BalanceSubsystemError;
-use zk_ee::system::DeconstructionSubsystemError;
 use zk_ee::system::NonceSubsystemError;
 use zk_ee::system::Resources;
 use zk_ee::system::StorageDiff;
@@ -367,6 +366,7 @@ impl<
         )
     }
 
+    // SYSCOIN: return the new-account effect for Frame pricing.
     fn mark_for_deconstruction(
         &mut self,
         from_ee: ExecutionEnvironmentType,
@@ -374,10 +374,7 @@ impl<
         at_address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         nominal_token_beneficiary: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         oracle: &mut impl IOOracle,
-    ) -> Result<
-        <Self::IOTypes as SystemIOTypesConfig>::NominalTokenValue,
-        DeconstructionSubsystemError,
-    > {
+    ) -> zk_ee::system::DeconstructionResult<Self::IOTypes> {
         self.account_data_cache
             .mark_for_deconstruction::<PROOF_ENV>(
                 from_ee,

@@ -2,7 +2,7 @@ use super::snapshottable_io::SnapshottableIo;
 use zk_ee::execution_environment_type::ExecutionEnvironmentType;
 use zk_ee::oracle::usize_serialization::{UsizeDeserializable, UsizeSerializable};
 use zk_ee::oracle::IOOracle;
-use zk_ee::system::{BalanceSubsystemError, DeconstructionSubsystemError, NonceSubsystemError};
+use zk_ee::system::{BalanceSubsystemError, NonceSubsystemError};
 use zk_ee::utils::Bytes32;
 use zk_ee::{
     system::{
@@ -236,7 +236,8 @@ pub trait StorageModel: Sized + SnapshottableIo {
         oracle: &mut impl IOOracle,
     ) -> Result<(), SystemError>;
 
-    /// Marks an account for deconstruction (self-destruct). Returns the transferred balance.
+    /// SYSCOIN: return the transferred balance and whether it created the
+    /// beneficiary, so the interpreter can charge the active gas schedule.
     fn mark_for_deconstruction(
         &mut self,
         from_ee: ExecutionEnvironmentType,
@@ -244,10 +245,7 @@ pub trait StorageModel: Sized + SnapshottableIo {
         at_address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         nominal_token_beneficiary: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         oracle: &mut impl IOOracle,
-    ) -> Result<
-        <Self::IOTypes as SystemIOTypesConfig>::NominalTokenValue,
-        DeconstructionSubsystemError,
-    >;
+    ) -> zk_ee::system::DeconstructionResult<Self::IOTypes>;
 
     type Allocator: core::alloc::Allocator + Clone;
     type InitData;

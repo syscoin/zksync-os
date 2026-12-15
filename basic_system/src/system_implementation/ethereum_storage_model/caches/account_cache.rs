@@ -36,10 +36,10 @@ use zk_ee::oracle::simple_oracle_query::SimpleOracleQuery;
 use zk_ee::oracle::IOOracle;
 use zk_ee::system::BalanceSubsystemError;
 use zk_ee::system::Computational;
-use zk_ee::system::DeconstructionSubsystemError;
 use zk_ee::system::NonceError;
 use zk_ee::system::NonceSubsystemError;
 use zk_ee::system::Resource;
+use zk_ee::system::{DeconstructionOutcome, DeconstructionSubsystemError};
 use zk_ee::utils::BitsOrd;
 use zk_ee::utils::Bytes32;
 use zk_ee::wrap_error;
@@ -645,7 +645,7 @@ impl<A: Allocator + Clone, R: Resources, SF: StackFactory<N>, const N: usize>
         at_address: &B160,
         nominal_token_beneficiary: &B160,
         oracle: &mut impl IOOracle,
-    ) -> Result<U256, DeconstructionSubsystemError> {
+    ) -> Result<DeconstructionOutcome<U256>, DeconstructionSubsystemError> {
         let cur_tx = self.current_tx_number;
         let mut account_data = self.materialize_element::<PROOF_ENV>(
             from_ee, resources, at_address, oracle, true, false,
@@ -703,31 +703,22 @@ impl<A: Allocator + Clone, R: Resources, SF: StackFactory<N>, const N: usize>
             })?;
         }
 
-        // Charge extra gas if positive value to new account
-        if !transfer_amount.is_zero() {
-            match from_ee {
-                ExecutionEnvironmentType::NoEE => (),
-                ExecutionEnvironmentType::EVM => {
-                    let entry = match self.cache.get(nominal_token_beneficiary.into()) {
-                        Some(entry) => Ok(entry),
-                        None => Err(internal_error!("Account assumed warm but not in cache")),
-                    }?;
-                    let beneficiary_properties = entry.current().value();
-
-                    let beneficiary_is_empty = beneficiary_properties.is_empty_modulo_balance()
-                        // We need to check with the transferred amount,
-                        // this means it was 0 before the transfer.
-                        && beneficiary_properties.balance == transfer_amount;
-                    if beneficiary_is_empty {
-                        use evm_interpreter::gas_constants::NEWACCOUNT;
-                        let ergs_to_spend = Ergs(NEWACCOUNT * ERGS_PER_GAS);
-                        resources.charge(&R::from_ergs(ergs_to_spend))?;
-                    }
-                }
-            }
-        }
-
-        Ok(transfer_amount)
+        // SYSCOIN: the balance equals this transfer only if it was zero before it.
+        // Use the journaled value, never cache membership, to decide creation.
+        let created_beneficiary = if !same_address && !transfer_amount.is_zero() {
+            let entry = self
+                .cache
+                .get(nominal_token_beneficiary.into())
+                .ok_or_else(|| internal_error!("Account assumed warm but not in cache"))?;
+            let beneficiary = entry.current().value();
+            beneficiary.is_empty_modulo_balance() && beneficiary.balance == transfer_amount
+        } else {
+            false
+        };
+        Ok(DeconstructionOutcome {
+            amount_transferred: transfer_amount,
+            created_beneficiary,
+        })
     }
 
     pub fn set_delegation<const PROOF_ENV: bool>(

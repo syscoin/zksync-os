@@ -301,6 +301,22 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         Ok(())
     }
 
+    // SYSCOIN: ordinary calls keep the legacy NEWACCOUNT surcharge even
+    // when the binary also supports canonical Frame transactions.
+    fn charge_selfdestruct_beneficiary(&mut self, _system: &mut System<S>) -> InstructionResult {
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(ctx) = _system.frame_transaction.as_mut() {
+            self.gas.spend_gas(gas_constants::CALLVALUE)?;
+            ctx.authority.state_gas_left = ctx
+                .authority
+                .state_gas_left
+                .checked_sub(gas_constants::FRAME_NEW_ACCOUNT_STATE_GAS)
+                .ok_or(EvmError::OutOfGas)?;
+            return Ok(());
+        }
+        self.gas.spend_gas(gas_constants::NEWACCOUNT)
+    }
+
     pub fn selfdestruct(
         &mut self,
         system: &mut System<S>,
@@ -315,7 +331,10 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
 
         let beneficiary = self.stack.pop_1()?.to_b160();
 
-        let amount_transferred = system
+        let DeconstructionOutcome {
+            amount_transferred,
+            created_beneficiary,
+        } = system
             .io
             .mark_for_deconstruction(
                 THIS_EE_TYPE,
@@ -324,6 +343,11 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                 &beneficiary,
             )
             .map_err(wrap_error!())?;
+
+        // SYSCOIN: both charges are inside the transfer's rollback boundary.
+        if created_beneficiary {
+            self.charge_selfdestruct_beneficiary(system)?;
+        }
 
         tracer.evm_tracer().on_selfdestruct(
             beneficiary,

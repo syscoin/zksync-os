@@ -419,16 +419,14 @@ impl<
         self.storage.get_selfbalance(ee_type, resources, address)
     }
 
+    // SYSCOIN: return the new-account effect for Frame pricing.
     fn mark_for_deconstruction(
         &mut self,
         from_ee: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
         at_address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         nominal_token_beneficiary: &<Self::IOTypes as SystemIOTypesConfig>::Address,
-    ) -> Result<
-        <Self::IOTypes as SystemIOTypesConfig>::NominalTokenValue,
-        DeconstructionSubsystemError,
-    > {
+    ) -> zk_ee::system::DeconstructionResult<Self::IOTypes> {
         self.storage.mark_for_deconstruction(
             from_ee,
             resources,

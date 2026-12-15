@@ -22,6 +22,18 @@ use crate::utils::Bytes32;
 use arrayvec::ArrayVec;
 use ruint::aliases::U256;
 
+/// SYSCOIN: expose the value transition so the interpreter can apply the
+/// active gas schedule without another account read or a second cold charge.
+pub struct DeconstructionOutcome<T> {
+    pub amount_transferred: T,
+    pub created_beneficiary: bool,
+}
+
+pub type DeconstructionResult<I> = Result<
+    DeconstructionOutcome<<I as SystemIOTypesConfig>::NominalTokenValue>,
+    DeconstructionSubsystemError,
+>;
+
 /// Effect on persistent size of a write to a slot that was zero at transaction start.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum SlotChange {
@@ -166,17 +178,15 @@ pub trait IOSubsystem: Sized {
     ) -> Result<(), SystemError>;
 
     /// Mark an account to be destructed at the end of the transaction.
-    /// Perform token transfer to beneficiary. Returns amount of token transferred.
+    /// SYSCOIN: return the transferred balance and whether it created the
+    /// beneficiary, so the interpreter can charge the active gas schedule.
     fn mark_for_deconstruction(
         &mut self,
         from_ee: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
         at_address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         nominal_token_beneficiary: &<Self::IOTypes as SystemIOTypesConfig>::Address,
-    ) -> Result<
-        <Self::IOTypes as SystemIOTypesConfig>::NominalTokenValue,
-        DeconstructionSubsystemError,
-    >;
+    ) -> DeconstructionResult<Self::IOTypes>;
 
     fn net_pubdata_used(&self) -> Result<u64, InternalError>;
 

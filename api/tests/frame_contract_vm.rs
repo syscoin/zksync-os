@@ -154,11 +154,15 @@ fn run() {
         rotation_account(),
         rotation_account(),
         whole_balance_token_fixture(&addr(23), &addr(17)),
+        // SYSCOIN: 28 and 29 share an initially absent beneficiary. 30 has no balance.
+        [&[0x73][..], &addr(40), &[0xff]].concat(),
+        [&[0x73][..], &addr(40), &[0xff]].concat(),
+        [&[0x73][..], &addr(41), &[0xff]].concat(),
     ];
     for (i, program) in programs.iter().enumerate() {
         let address = B160::from_be_bytes(addr(i as u8));
         let mut props = AccountProperties::default();
-        props.balance = U256::from(if i == 23 || i == 26 {
+        props.balance = U256::from(if matches!(i, 23 | 26 | 30) {
             0u64
         } else {
             1_000_000_000u64
@@ -531,6 +535,51 @@ fn run() {
             (frame.status, frame.execution, frame.state, frame.logs),
             (Failed, gas, 0, 0)
         );
+    }
+    // SYSCOIN: a failed SELFDESTRUCT must leave both the balance and the
+    // beneficiary's cold, empty state intact for the next frame.
+    for limit in [0, 183_599] {
+        let tx = sequence(
+            false,
+            &[],
+            &[
+                (2, 0, 28, limit, &[]),
+                (2, 0, 28, 183_600, &[]),
+                (2, 0, 29, 0, &[]),
+                (2, 0, 30, 0, &[]),
+            ],
+        );
+        let body = &tx.frames.results[1..];
+        assert_eq!(body.len(), 4);
+        // 3,000 per frame target, PUSH20, 5,000 base. A cold beneficiary
+        // adds 3,000. Only a positive transfer to an empty account adds 9,000.
+        for (frame, expected) in body.iter().zip([
+            (Failed, 100_000, 0),
+            (Success, 20_003, 183_600),
+            (Success, 8_003, 0),
+            (Success, 11_003, 0),
+        ]) {
+            assert_eq!((frame.status, frame.execution, frame.state), expected);
+        }
+        assert_eq!(tx.settlement.state_gas, 183_600);
+    }
+    // SYSCOIN: an atomic sibling can undo a successful beneficiary allocation.
+    let undo = sequence(false, &[], &[(2, 4, 28, 183_600, &[]), (2, 0, 20, 0, &[])]);
+    let prior = &undo.frames.results[1];
+    assert_eq!(
+        (prior.status, prior.execution, prior.state),
+        (Success, 20_003, 0)
+    );
+    assert_eq!(undo.frames.results[2].status, Failed);
+    assert_eq!(undo.settlement.state_gas, 0);
+    for (limit, status, state) in [(20_002, Failed, 0), (20_003, Success, 183_600)] {
+        let tx = with_limit(limit, false, &[], &[(2, 0, 28, 183_600, &[])]);
+        let frame = &tx.frames.results[1];
+        assert_eq!(
+            (frame.status, frame.execution, frame.state),
+            (status, limit, state)
+        );
+        assert_eq!(tx.settlement.state_gas, state);
     }
     let mut verify_native = |raw: &[u8], expected: bool| {
         let tx = FrameTransaction::decode(raw).unwrap();

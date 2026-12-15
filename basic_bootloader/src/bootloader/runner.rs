@@ -29,7 +29,8 @@ use super::errors::BootloaderInterfaceError;
 use super::errors::BootloaderSubsystemError;
 
 #[cfg(feature = "dev-frame-vm")]
-const FRAME_NEW_ACCOUNT_STATE_GAS: u64 = 183_600;
+// SYSCOIN: keep CALL and CREATE aligned with SELFDESTRUCT.
+use evm_interpreter::gas_constants::FRAME_NEW_ACCOUNT_STATE_GAS;
 
 #[cfg(feature = "dev-frame-vm")]
 fn frame_creates_account<S: EthereumLikeTypes>(

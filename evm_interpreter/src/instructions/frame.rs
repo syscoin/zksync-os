@@ -203,7 +203,12 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
             let new_account = sender.nonce.0 == 0
                 && sender.nominal_token_balance.0 == Word::ZERO
                 && sender.observable_bytecode_len.0 == 0;
-            let creation_gas = if new_account { 120 * 1530 } else { 0 };
+            // SYSCOIN: charge a new payer at the same rate as any other new account.
+            let creation_gas = if new_account {
+                gas_constants::FRAME_NEW_ACCOUNT_STATE_GAS
+            } else {
+                0
+            };
             let remaining = ctx
                 .authority
                 .state_gas_left
