@@ -1,5 +1,5 @@
 # SYSCOIN: Both the installed program and the direct-settlement recursion identity must match.
-guest_source = "34194ed65f27c15beb460c536b4ee3474fdb641d"
+guest_source = "c0972eaf30006f117e1710962eda2604d22710eb"
 l2_chain_id = 5757
 settlement_chain_id = 57
 da_scheme = 5
@@ -7,17 +7,17 @@ bootloader_marker_slot = "0678b576bbd3b9af1682ceb1adf154bbfad21b773c6a087fc156df
 bootloader_marker_value = "f720218fa28ba623de48c9dcd9154cc40bbd14e2ece3b88479e0ea898b23f720"
 
 [artifacts]
-"app.bin" = "4db4cdfeb7ea2039bc687962bed9eb1e511d5baf14f5d4bd268e04b6e3375ae3"
-"app.text" = "037ed107b3d5bf0102a1e3ee162d28adcdb94d11bb5cd3e3888257b05b917481"
-"app.elf" = "e208ce1fc0b6b61e0329713220dc3809b84d085405e0420d12922034cae31767"
+"app.bin" = "b4127d3730ef6ed0f7138b8a2130d1e02bffc5412e52ffdc0553870c0105f37c"
+"app.text" = "0d673a74c5580ace7e4347a6097d2a64ad1665865fa4cbe41cd629416f78edb5"
+"app.elf" = "6945968ac888f138f12e06d2d7a303783bfe8d9ba9f088c73b4d73cdcbfc3034"
 
 [worker]
 proof_profile = "native-ext6-nc1"
-revision = "cc8c7b573da0f5b721fb48d8739fe5c3af8a5c04"
-full_statement_verifiers_git_tree = "e40573448bd6d85d179e59eaacf73ed0f18f7376"
+revision = "e39610a689442d72f86576f8684bf3753fe11019"
+full_statement_verifiers_git_tree = "52a20e75216842fd901dfa8af87612f9b78b3770"
 soundness_mode = "ethproofs-soundcalc"
 unrolled_prefix_layers = 1
-program_hash = "3a699a3da9dd97e4c636cdbeccebe008a14868c90cc22c5b6eb64c9091bd5d16"
-base_end_params_le = "a1d11ad61eae6009e23103a407307de9388df90bb7f1733cfcb8bb0c45aaad1f"
-recursion_hash = "923addb7af69f5d66778eab877c1166f9d1207915e9c859bcb4a5852a7b11d68"
-trusted_params_sha256 = "857f09dfd0c9133d91ca98d6c97cd762740ba8d0113728252ac6aa08110c234f"
+program_hash = "4157647a6ee6a7ca668a87f5909624f2180651eac9ca3debb52d287fa6271428"
+base_end_params_le = "fdc525e68d21c96c3395ddf02c9edacdf4ee3b4fd17be3a8627af3d7eac0d649"
+recursion_hash = "778733d0103824ceb0fb67728ff890a0d141827ab9d70414183abc4912e21977"
+trusted_params_sha256 = "39d84a536cc715884f274590c5a989656c52552f30454603347f0f545efe1bc9"
