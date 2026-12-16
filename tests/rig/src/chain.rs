@@ -2020,9 +2020,9 @@ fn run_prover(input_words: &[u32]) {
 
     let dist_dir = get_zksync_os_dist_dir(&None);
     let program = Program::load(&dist_dir).expect("failed to load program");
+    // SYSCOIN: This test needs the complete execution. The v3 prover accepts only u32 stop cycles.
     let prover = program
         .cpu_prover()
-        .with_cycles(1 << 36)
         .build()
         .expect("failed to build prover");
 
