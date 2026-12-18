@@ -21,13 +21,24 @@ admission must check the same fee source rule; token credits are never simulated
 by giving the account fake SYS. Receipts should identify the asset actually
 charged, since the inclusion-time balances can differ from a quote.
 
-The local candidate exercises real VM APPROVE and application execution in
-a disposable rehearsal. Synthetic credit covers a zero-SYS account and wins
-when both balances could pay. The canonical block caller supplies no tank
-binding. No chain or wallet can opt into the test tank via the transaction
-wire. The test covers same-asset refund/tip on success and APP revert, native
+The `zksys-5757` canonical Frame caller reads the runtime hash at the tank
+address pinned by the profile. An absent deployment leaves fees in SYS.
+A matching deployment enables prepaid fees. A different runtime rejects
+the Frame. Builds without that feature supply no tank binding. A wallet
+cannot select the tank on the transaction wire.
+
+The local rehearsal exercises VM APPROVE and application execution with
+synthetic credit. It covers a zero-SYS payer, prepaid priority when both
+balances suffice, same-asset refunds and tips on success and APP revert, native
 fallback, neither balance sufficient, native value still needing SYS, and
 insufficient fee state-gas budget unwinding the approval.
+
+The dedicated 5757 workflow runs both signed prepaid Pali transfers in one
+block with the pinned tank bytecode. It compares fee observations between
+forward execution and witness generation, reconstructs the final state from
+the forward writes, and checks the guest's batch statement. The application
+is a test contract that sums the two amounts. A deployed token transfer and
+finalized settlement still require separate checks.
 
 Bootloader-only ledger reads/writes are metered independently from EVM slot
 warmth. The payer slot rebases for application SSTORE pricing but keeps actual
@@ -37,8 +48,8 @@ for settlement before APP, and returns any unspent part afterward. Charging
 66 bytes of state/DA budget per distinct fee slot is a conservative fixture
 policy, not a qualified production fee schedule. Reconcile wallet limits,
 the actual measured publication overhead, and the proof resource limits
-before activation. Production estimator, mempool and settlement remain
-unwired.
+before activation. Verify the estimator, mempool and settlement together
+on the selected release.
 
 ## Priced RPC rehearsal
 
@@ -55,17 +66,17 @@ Pricing divides tank credit by the effective upfront gas price; the native
 interval retains maximum-fee and native-value affordability. The two sources
 are searched separately, because the application can observe different
 balances on opposite sides of the tank limit. A returned limit is simulated
-again. The protected tank address is supplied only to the non-persisting
-fixture runner, not encoded in the request. The fixture reserves a conservative
+again. The non-persisting fixture runner supplies the protected tank address
+independently of the request. The fixture reserves a conservative
 native and publication budget: production pricing needs calibration against
 the actual runtime and forward/proving costs.
 
 This does not activate the production RPC, add a custom fee flag, admit an
 unsigned transaction, or turn an ordinary application estimate into a signed
-Frame admission decision. Server #437 still pins the previous OS source; the
-ordinary endpoint and its policy rerun need to use a verified deployment
-profile and one canonical snapshot. Do not allow state overrides or an RPC
-caller to replace the profile, tank or token used for real fee accounting.
+Frame admission decision. The ordinary endpoint and its policy rerun must
+use a verified deployment profile and one canonical snapshot. Do not let
+state overrides or an RPC caller replace the profile, tank or token used
+for real fee accounting.
 
 ## Production wiring
 

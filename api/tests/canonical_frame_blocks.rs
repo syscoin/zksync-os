@@ -208,17 +208,18 @@ fn check_prepaid_pair() {
         } else {
             assert!(estimate(0).is_err());
         }
+        let payments = || TxListSource {
+            transactions: pair
+                .iter()
+                .map(|raw| EncodedTx::Rlp(raw.clone(), from))
+                .collect(),
+        };
         let (out, receipts) = run_block_with_frame_receipts(
             config,
             ctx,
-            tree,
-            pre,
-            TxListSource {
-                transactions: pair
-                    .iter()
-                    .map(|raw| EncodedTx::Rlp(raw.clone(), from))
-                    .collect(),
-            },
+            tree.clone(),
+            pre.clone(),
+            payments(),
             NoFriProofSidecar,
             None,
             NoopTxCallback,
@@ -270,6 +271,45 @@ fn check_prepaid_pair() {
         assert_eq!(read(tank, fixed(&credit(coinbase))), tips);
         assert_eq!(read(tank, U256::ONE.to_be_bytes()), funded - base);
         assert_eq!(read(B160::from_be_bytes(token), [0; 32]), U256::from(154));
+        if let Some(dist) = std::env::var_os("ZKSYS_5757_GUEST") {
+            use basic_bootloader::bootloader::block_flow::public_input::ChainStateCommitment;
+            use crypto::{blake2s::Blake2s256, MiniDigest};
+            use forward_system::run::{test_impl::InMemoryBatchState, BatchState};
+
+            let batch = replay_wallet_batch(
+                tree.clone(),
+                pre.clone(),
+                vec![(ctx, payments(), out.header.hash().0)],
+                dist,
+            );
+            // Fee observations are host metadata. Check them separately, then bind
+            // the guest statement to the balance changes made by forward execution.
+            assert_eq!(
+                batch.block_outputs[0].frame_fee_payments,
+                out.frame_fee_payments
+            );
+            let mut forward = InMemoryBatchState {
+                tree,
+                preimage_source: pre,
+            };
+            forward.apply_block_output(&out);
+            let mut history = Blake2s256::new();
+            for hash in ctx.block_hashes.0.iter().skip(1) {
+                history.update(hash.to_be_bytes::<32>());
+            }
+            history.update(out.header.hash().as_slice());
+            let expected = ChainStateCommitment {
+                state_root: *forward.tree.storage_tree.root(),
+                next_free_slot: forward.tree.storage_tree.next_free_slot,
+                block_number: ctx.block_number,
+                last_256_block_hashes_blake: history.finalize().into(),
+                last_block_timestamp: ctx.timestamp,
+            };
+            assert_eq!(
+                batch.batch_public_input.state_after,
+                Bytes32::from_array(expected.hash())
+            );
+        }
     }
 }
 
@@ -593,37 +633,54 @@ fn run(reference: &str) {
         #[cfg(feature = "zksys-5757")]
         batch_blocks.push((
             context,
-            EncodedTx::Rlp(raw.clone(), from),
+            TxListSource {
+                transactions: vec![EncodedTx::Rlp(raw.clone(), from)].into(),
+            },
             out.header.hash().0,
         ));
         prior = Some(raw);
     }
     #[cfg(feature = "zksys-5757")]
     if let Some(dist) = std::env::var_os("ZKSYS_5757_GUEST") {
-        check_combined_wallet_batch(
-            initial_tree,
-            initial_preimages,
-            batch_blocks,
-            state_after,
-            dist,
-        );
+        let batch = replay_wallet_batch(initial_tree, initial_preimages, batch_blocks, dist);
+        if let Some(state) = state_after {
+            assert_eq!(batch.batch_public_input.state_after, state);
+        }
+        if let Some(dir) = std::env::var_os("ZKSYS_TEST_WITNESS_DIRECTORY") {
+            let dir = std::path::PathBuf::from(dir);
+            let bytes: Vec<_> = batch
+                .prover_input
+                .iter()
+                .copied()
+                .flat_map(u32::to_le_bytes)
+                .collect();
+            std::fs::write(dir.join("words.le32"), bytes).unwrap();
+            std::fs::write(
+                dir.join("public-input.bin"),
+                batch.batch_public_input.hash(),
+            )
+            .unwrap();
+        }
     }
 }
 
 #[cfg(feature = "zksys-5757")]
-fn check_combined_wallet_batch(
+fn replay_wallet_batch(
     tree: InMemoryTree<false>,
     preimage_source: InMemoryPreimageSource,
-    blocks: Vec<(BlockContext, EncodedTx, [u8; 32])>,
-    last_state: Option<Bytes32>,
+    blocks: Vec<(BlockContext, TxListSource, [u8; 32])>,
     dist: std::ffi::OsString,
-) {
+) -> forward_system::run::BatchRunOutput {
     use forward_system::run::{
         generate_batch_proof_input, test_impl::InMemoryBatchState, BatchBlockInput,
         StorageCommitment,
     };
     use zk_ee::common_structs::{DACommitmentScheme, ProofData};
     let block_hashes: Vec<_> = blocks.iter().map(|(_, _, hash)| *hash).collect();
+    let tx_count: usize = blocks
+        .iter()
+        .map(|(_, txs, _)| txs.transactions.len())
+        .sum();
     let proof_data = ProofData {
         state_root_view: StorageCommitment {
             root: *tree.storage_tree.root(),
@@ -633,11 +690,9 @@ fn check_combined_wallet_batch(
     };
     let blocks = blocks
         .into_iter()
-        .map(|(block_context, tx, _)| BatchBlockInput {
+        .map(|(block_context, tx_source, _)| BatchBlockInput {
             block_context,
-            tx_source: TxListSource {
-                transactions: vec![tx].into(),
-            },
+            tx_source,
         })
         .collect();
     let config = ChainConfig::new(profile::ZKSYS_CHAIN_ID, false, 1 << 24).unwrap();
@@ -654,7 +709,7 @@ fn check_combined_wallet_batch(
     .unwrap();
     assert_eq!(
         generated.batch_output.number_of_layer_2_txs,
-        U256::from(block_hashes.len())
+        U256::from(tx_count)
     );
     assert_eq!(
         generated
@@ -664,9 +719,6 @@ fn check_combined_wallet_batch(
             .collect::<Vec<_>>(),
         block_hashes
     );
-    if let Some(state) = last_state {
-        assert_eq!(generated.batch_public_input.state_after, state);
-    }
     let replay = zksync_os_runner::Runner::new(dist.into())
         .with_cycles(500_000_000)
         .run(&generated.prover_input);
@@ -679,21 +731,11 @@ fn check_combined_wallet_batch(
             .collect::<Vec<_>>(),
         statement
     );
-    if let Some(dir) = std::env::var_os("ZKSYS_TEST_WITNESS_DIRECTORY") {
-        let dir = std::path::PathBuf::from(dir);
-        let bytes: Vec<_> = generated
-            .prover_input
-            .iter()
-            .copied()
-            .flat_map(u32::to_le_bytes)
-            .collect();
-        std::fs::write(dir.join("words.le32"), bytes).unwrap();
-        std::fs::write(dir.join("public-input.bin"), statement).unwrap();
-    }
     eprintln!(
-        "5757 combined funded guest: {} words, {} cycles, {}",
+        "5757 wallet guest: {tx_count} payments, {} words, {} cycles, {}",
         generated.prover_input.len(),
         replay.block_effective.unwrap(),
         hex::encode(statement)
     );
+    generated
 }
