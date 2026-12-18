@@ -23,8 +23,13 @@ jobs:
         name: Private frame conformance
         if: github.repository == 'syscoin/zksync-os'
         runs-on: ubuntu-latest
+        env:
+            # SYSCOIN: avoid libgit2 TLS failures fetching the locked Airbender revision.
+            CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         steps:
             - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   rustflags: ""
