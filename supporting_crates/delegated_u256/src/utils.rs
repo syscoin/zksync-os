@@ -21,13 +21,8 @@ impl DelegatedU256 {
 
     pub const fn from_be_bytes(input: &[u8; 32]) -> Self {
         unsafe {
-            #[allow(invalid_value)]
-            #[allow(clippy::uninit_assumed_init)]
-            // `result.assume_init()` may trigger stack-to-stack copy, so we can't do it later
-            // This is safe because there are no references to result and it's initialized immediately
-            // (and on RISC-V all memory is init by default)
-            let mut result: DelegatedU256 = MaybeUninit::uninit().assume_init();
-            let ptr = &mut result.0[0] as *mut u64;
+            let mut result = MaybeUninit::<DelegatedU256>::uninit();
+            let ptr = result.as_mut_ptr().cast::<u64>();
             let src: *const [u8; 8] = input.as_ptr_range().end.cast();
 
             ptr.write(u64::from_be_bytes(src.sub(1).read()));
@@ -35,7 +30,7 @@ impl DelegatedU256 {
             ptr.add(2).write(u64::from_be_bytes(src.sub(3).read()));
             ptr.add(3).write(u64::from_be_bytes(src.sub(4).read()));
 
-            result
+            result.assume_init()
         }
     }
 
@@ -45,15 +40,21 @@ impl DelegatedU256 {
         unsafe { core::mem::transmute(res) }
     }
 
+    pub fn write_be_bytes_into(&self, dst: &mut [u8; 32]) {
+        let limbs = self.as_limbs();
+        let (chunk0, rest) = dst.split_at_mut(8);
+        let (chunk1, rest) = rest.split_at_mut(8);
+        let (chunk2, chunk3) = rest.split_at_mut(8);
+        chunk0.copy_from_slice(&limbs[3].to_be_bytes());
+        chunk1.copy_from_slice(&limbs[2].to_be_bytes());
+        chunk2.copy_from_slice(&limbs[1].to_be_bytes());
+        chunk3.copy_from_slice(&limbs[0].to_be_bytes());
+    }
+
     pub fn from_le_bytes(input: &[u8; 32]) -> Self {
         unsafe {
-            #[allow(invalid_value)]
-            #[allow(clippy::uninit_assumed_init)]
-            // `result.assume_init()` may trigger stack-to-stack copy, so we can't do it later
-            // This is safe because there are no references to result and it's initialized immediately
-            // (and on RISC-V all memory is init by default)
-            let mut result: DelegatedU256 = MaybeUninit::uninit().assume_init();
-            let ptr = &mut result.0[0] as *mut u64;
+            let mut result = MaybeUninit::<DelegatedU256>::uninit();
+            let ptr = result.as_mut_ptr().cast::<u64>();
             let src: *const [u8; 8] = input.as_ptr().cast();
 
             ptr.write(u64::from_le_bytes(src.read()));
@@ -61,7 +62,7 @@ impl DelegatedU256 {
             ptr.add(2).write(u64::from_le_bytes(src.add(2).read()));
             ptr.add(3).write(u64::from_le_bytes(src.add(3).read()));
 
-            result
+            result.assume_init()
         }
     }
 

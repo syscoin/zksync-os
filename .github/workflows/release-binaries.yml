@@ -13,6 +13,10 @@ permissions:
   contents: write
   packages: read
 
+env:
+  # No CUDA toolkit on the runner; build prover deps against stubs.
+  ZKSYNC_USE_CUDA_STUBS: true
+
 # Log all shell steps
 defaults:
   run:
@@ -28,6 +32,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+
+      - uses: ./.github/actions/setup-toolchain
+        with:
+          release-token: ${{ secrets.RELEASE_TOKEN }}
 
       - name: Build binaries using reproducible script
         run: zksync_os/reproduce/reproduce.sh
@@ -53,9 +61,14 @@ jobs:
               echo "⚠️  $FILE not found"
             fi
           done
+
+          # The prover requires the multiblock program's text section next to
+          # the binary.
+          cp dist/multiblock_batch/app.text ../release-artifacts/multiblock_batch.text
+          echo "✓ Copied multiblock_batch.text"
           cd ../release-artifacts
           # Create checksums
-          sha256sum *.bin > checksums.txt
+          sha256sum *.bin *.text > checksums.txt
           # List all files
           echo "Release artifacts:"
           ls -la
@@ -96,6 +109,7 @@ jobs:
         with:
           files: |
             release-artifacts/*.bin
+            release-artifacts/*.text
             release-artifacts/checksums.txt
           fail_on_unmatched_files: true
           tag_name: ${{ steps.meta.outputs.tag_name }}

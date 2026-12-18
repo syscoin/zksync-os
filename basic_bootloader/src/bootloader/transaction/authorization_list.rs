@@ -6,15 +6,20 @@ use crate::bootloader::errors::InvalidTransaction;
 use crate::bootloader::BootloaderSubsystemError;
 use core::fmt::Write;
 use crypto::MiniDigest;
+use evm_interpreter::ERGS_PER_GAS;
 use ruint::aliases::{B160, U256};
 use zk_ee::execution_environment_type::ExecutionEnvironmentType;
 use zk_ee::memory::ArrayBuilder;
 use zk_ee::system::errors::interface::InterfaceError;
 use zk_ee::system::errors::subsystem::SubsystemError;
 use zk_ee::system::errors::system::SystemError;
+use zk_ee::system::Ergs;
 use zk_ee::system::IOSubsystem;
 use zk_ee::system::NonceError;
+use zk_ee::system::Resource;
+use zk_ee::system::SystemFunctionsExt;
 use zk_ee::system::{AccountDataRequest, EthereumLikeTypes, IOSubsystemExt, Resources, System};
+use zk_ee::system_log;
 use zk_ee::{internal_error, wrap_error};
 
 use super::rlp_encoded::AuthorizationList;
@@ -49,9 +54,7 @@ where
             (y_parity, r, s),
             &mut hasher,
         )?;
-        let _ = system
-            .get_logger()
-            .write_fmt(format_args!("Delegation success: {success}\n"));
+        system_log!(system, "Delegation success: {success}\n");
 
         if !success {}
     }
@@ -62,6 +65,7 @@ where
 const EIP7702_MAGIC: u8 = 0x05;
 
 /// Validate and apply an authorization list item, following EIP-7702:
+/// 0. Pre-charge for intrinsic gas cost of delegation (PER_AUTH_BASE_COST).
 /// 1. Verify the chain ID is 0 or the ID of the current chain.
 /// 2. Verify the nonce is less than 2**64 - 1.
 /// 3. Let authority = ecrecover(msg, y_parity, r, s).
@@ -92,6 +96,15 @@ where
     S::IO: IOSubsystemExt,
 {
     let chain_id = system.get_chain_id();
+
+    // 0. Pre-charge intrinsic gas
+    resources.charge(&S::Resources::from_ergs_and_native(
+        Ergs(evm_interpreter::gas_constants::NEWACCOUNT * ERGS_PER_GAS),
+        <<S::Resources as Resources>::Native as zk_ee::system::Computational>::from_computational(
+            crate::bootloader::constants::PER_AUTH_NATIVE_COMPUTATIONAL_OVERHEAD,
+        ),
+    ))?;
+
     // 1. Check chain id
     if !auth_chain_id.is_zero() && auth_chain_id != &U256::from(chain_id) {
         return Ok(false);
@@ -123,6 +136,18 @@ where
         return Ok(false);
     };
 
+    #[cfg(feature = "dev-frame-block")]
+    if resources
+        .with_infinite_ergs(|r| super::rlp_encoded::dev_frame::local_profile_enabled(system, r))?
+        && !resources
+            .with_infinite_ergs(|r| {
+                super::rlp_encoded::dev_frame::installed_owner(system, r, &authority)
+            })?
+            .is_zero()
+    {
+        // EIP-7702 skips this authorization tuple and continues the transaction.
+        return Ok(false);
+    }
     // 4. Read authority account
     // Gas already charged in intrinsic
     let account_properties = resources.with_infinite_ergs(|inf_ergs| {
@@ -134,8 +159,7 @@ where
                 .with_nonce()
                 .with_nominal_token_balance()
                 .with_is_delegated()
-                .with_artifacts_len()
-                .with_unpadded_code_len(),
+                .with_has_bytecode(),
         )
     })?;
     // 5. Check authority is not a contract
@@ -148,21 +172,27 @@ where
     }
     // 7. Add refund if authority is not empty.
     let is_empty = account_properties.nonce.0 == 0
-        && account_properties.unpadded_code_len.0 == 0
+        && account_properties.has_bytecode() == false
         && account_properties.nominal_token_balance.0.is_zero();
+
     if !is_empty {
-        system.io.add_evm_refund(
+        let ergs = Ergs(
             (evm_interpreter::gas_constants::NEWACCOUNT
-                - evm_interpreter::gas_constants::PER_AUTH_BASE_COST) as u32,
-        )?
+                - evm_interpreter::gas_constants::PER_AUTH_BASE_COST)
+                * ERGS_PER_GAS,
+        );
+        system
+            .io
+            .add_to_refund_counter(S::Resources::from_ergs(ergs))?
     }
 
     let delegation_address = B160::from_be_bytes(*delegation_address);
-    let _ = system.get_logger().write_fmt(format_args!(
+    system_log!(
+        system,
         "Will delegate address 0x{:040x} -> 0x{:040x}\n",
         authority.as_uint(),
         delegation_address.as_uint()
-    ));
+    );
 
     // 8. Set code for authority, system function
     //    will handle the two cases (unsetting).
@@ -201,14 +231,15 @@ fn compute_auth_message_signed_hash<S: EthereumLikeTypes>(
     let list_payload_len = rlp::estimate_number_encoding_len(&auth_chain_id.to_be_bytes::<32>())
         + rlp::ADDRESS_ENCODING_LEN
         + rlp::estimate_number_encoding_len(&auth_nonce.to_be_bytes());
-    let total_list_len = rlp::estimate_length_encoding_len(list_payload_len) + list_payload_len;
+    let total_list_len =
+        rlp::estimate_list_length_encoding_len(list_payload_len) + list_payload_len;
     let encoding_len = 1 + total_list_len;
     crate::bootloader::transaction::charge_keccak(encoding_len, resources)?;
     hasher.update([EIP7702_MAGIC]);
-    rlp::apply_list_length_encoding_to_hash(list_payload_len, hasher);
-    rlp::apply_number_encoding_to_hash(&auth_chain_id.to_be_bytes::<32>(), hasher);
-    rlp::apply_bytes_encoding_to_hash(delegation_address, hasher);
-    rlp::apply_number_encoding_to_hash(&auth_nonce.to_be_bytes(), hasher);
+    rlp::apply_list_length_encoding(list_payload_len, hasher);
+    rlp::apply_number_encoding(&auth_chain_id.to_be_bytes::<32>(), hasher);
+    rlp::apply_bytes_encoding(delegation_address, hasher);
+    rlp::apply_number_encoding(&auth_nonce.to_be_bytes(), hasher);
 
     Ok(hasher.finalize_reset())
 }
@@ -218,8 +249,10 @@ fn recover_authority<S: EthereumLikeTypes>(
     resources: &mut S::Resources,
     auth_sig_data: (u8, &[u8], &[u8]),
     msg: &[u8; 32],
-) -> Result<Option<B160>, TxError> {
-    use zk_ee::system::SystemFunctions;
+) -> Result<Option<B160>, TxError>
+where
+    S::IO: IOSubsystemExt,
+{
     let mut ecrecover_input = [0u8; 128];
     let (parity, r, s) = auth_sig_data;
     if parity > 1 {
@@ -230,14 +263,18 @@ fn recover_authority<S: EthereumLikeTypes>(
     ecrecover_input[64..96][(32 - r.len())..].copy_from_slice(r);
     ecrecover_input[96..128][(32 - s.len())..].copy_from_slice(s);
     let mut ecrecover_output = ArrayBuilder::default();
+    let mut logger = system.get_logger();
+    let allocator = system.get_allocator();
     // Recover is counted in intrinsic gas
     resources
         .with_infinite_ergs(|inf_ergs| {
-            S::SystemFunctions::secp256k1_ec_recover(
+            S::SystemFunctionsExt::secp256k1_ec_recover(
                 ecrecover_input.as_slice(),
                 &mut ecrecover_output,
                 inf_ergs,
-                system.get_allocator(),
+                system.io.oracle(),
+                &mut logger,
+                allocator,
             )
         })
         .map_err(SystemError::from)?;

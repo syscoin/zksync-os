@@ -1,14 +1,13 @@
 use super::snapshottable_io::SnapshottableIo;
 use zk_ee::execution_environment_type::ExecutionEnvironmentType;
+use zk_ee::oracle::usize_serialization::{UsizeDeserializable, UsizeSerializable};
 use zk_ee::oracle::IOOracle;
-use zk_ee::system::{BalanceSubsystemError, DeconstructionSubsystemError, NonceSubsystemError};
-use zk_ee::utils::write_bytes::WriteBytes;
+use zk_ee::system::{BalanceSubsystemError, NonceSubsystemError};
 use zk_ee::utils::Bytes32;
 use zk_ee::{
     system::{
-        errors::{internal::InternalError, system::SystemError},
-        logger::Logger,
-        AccountData, AccountDataRequest, IOResultKeeper, Maybe, Resources,
+        errors::system::SystemError, logger::Logger, AccountData, AccountDataRequest,
+        IOResultKeeper, Maybe, Resources,
     },
     types_config::SystemIOTypesConfig,
 };
@@ -22,8 +21,12 @@ use zk_ee::{
 pub trait StorageModel: Sized + SnapshottableIo {
     type IOTypes: SystemIOTypesConfig;
     type Resources: Resources;
-    type StorageCommitment;
+    type StorageCommitment: Clone + UsizeDeserializable + UsizeSerializable + core::fmt::Debug; // easier to have it here than propagate
 
+    #[cfg(feature = "dev-frame-vm")]
+    fn select_frame_account_pricing(&mut self, active: bool);
+
+    /// Reads a value from contract storage at the given address and key.
     fn storage_read(
         &mut self,
         ee_type: ExecutionEnvironmentType,
@@ -33,6 +36,7 @@ pub trait StorageModel: Sized + SnapshottableIo {
         oracle: &mut impl IOOracle,
     ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageKey, SystemError>;
 
+    /// Touches a storage slot without reading its value, used for warming up storage.
     fn storage_touch(
         &mut self,
         ee_type: ExecutionEnvironmentType,
@@ -40,11 +44,10 @@ pub trait StorageModel: Sized + SnapshottableIo {
         address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         oracle: &mut impl IOOracle,
-        is_access_list: bool,
     ) -> Result<(), SystemError>;
 
-    // returns old value
-    fn storage_write(
+    /// Writes a value to contract storage. Returns the old value.
+    fn storage_write<const FRAME: bool>(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
@@ -52,7 +55,36 @@ pub trait StorageModel: Sized + SnapshottableIo {
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
         oracle: &mut impl IOOracle,
-    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageKey, SystemError>;
+    ) -> Result<
+        (
+            <Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+            zk_ee::system::SlotChange,
+        ),
+        SystemError,
+    >;
+
+    /// Reads requested account properties for the given address.
+    /// SYSCOIN: Bootloader-only fee-ledger read that preserves EVM access
+    /// metadata while charging native storage work.
+    fn fee_ledger_storage_read(
+        &mut self,
+        resources: &mut Self::Resources,
+        address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
+        key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+        oracle: &mut impl IOOracle,
+    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageValue, SystemError>;
+
+    /// SYSCOIN: Bootloader-only fail-closed fee-ledger mutation.
+    fn fee_ledger_storage_write(
+        &mut self,
+        resources: &mut Self::Resources,
+        address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
+        key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+        expected_current: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+        new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+        rebase_evm_original: bool,
+        oracle: &mut impl IOOracle,
+    ) -> Result<(), SystemError>;
 
     fn read_account_properties<
         EEVersion: Maybe<u8>,
@@ -104,15 +136,16 @@ pub trait StorageModel: Sized + SnapshottableIo {
         SystemError,
     >;
 
+    /// Touches an account without reading its data, used for warming up accounts.
     fn touch_account(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
         address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         oracle: &mut impl IOOracle,
-        is_access_list: bool,
     ) -> Result<(), SystemError>;
 
+    /// Increments the nonce for the given address. Returns the old nonce value.
     fn increment_nonce(
         &mut self,
         ee_type: ExecutionEnvironmentType,
@@ -122,6 +155,7 @@ pub trait StorageModel: Sized + SnapshottableIo {
         oracle: &mut impl zk_ee::oracle::IOOracle,
     ) -> Result<u64, NonceSubsystemError>;
 
+    /// Updates the nominal token balance for an address using the provided update function.
     fn update_nominal_token_value(
         &mut self,
         from_ee: ExecutionEnvironmentType,
@@ -140,6 +174,7 @@ pub trait StorageModel: Sized + SnapshottableIo {
         BalanceSubsystemError,
     >;
 
+    /// Returns the nominal token balance for the given address.
     fn get_selfbalance(
         &mut self,
         ee_type: ExecutionEnvironmentType,
@@ -150,6 +185,7 @@ pub trait StorageModel: Sized + SnapshottableIo {
         SystemError,
     >;
 
+    /// Transfers nominal token value from one address to another.
     fn transfer_nominal_token_value(
         &mut self,
         from_ee: ExecutionEnvironmentType,
@@ -160,6 +196,7 @@ pub trait StorageModel: Sized + SnapshottableIo {
         oracle: &mut impl IOOracle,
     ) -> Result<(), BalanceSubsystemError>;
 
+    /// Deploys bytecode at the given address. Returns the bytecode slice, its hash, and length.
     fn deploy_code(
         &mut self,
         from_ee: ExecutionEnvironmentType,
@@ -176,6 +213,7 @@ pub trait StorageModel: Sized + SnapshottableIo {
         SystemError,
     >;
 
+    /// Sets bytecode metadata for an account (hash, length, artifacts length, etc.).
     fn set_bytecode_details(
         &mut self,
         resources: &mut Self::Resources,
@@ -189,6 +227,7 @@ pub trait StorageModel: Sized + SnapshottableIo {
         oracle: &mut impl IOOracle,
     ) -> Result<(), SystemError>;
 
+    /// Sets a delegation from one address to another (EIP-7702 style delegation).
     fn set_delegation(
         &mut self,
         resources: &mut Self::Resources,
@@ -197,6 +236,8 @@ pub trait StorageModel: Sized + SnapshottableIo {
         oracle: &mut impl IOOracle,
     ) -> Result<(), SystemError>;
 
+    /// SYSCOIN: return the transferred balance and whether it created the
+    /// beneficiary, so the interpreter can charge the active gas schedule.
     fn mark_for_deconstruction(
         &mut self,
         from_ee: ExecutionEnvironmentType,
@@ -204,50 +245,67 @@ pub trait StorageModel: Sized + SnapshottableIo {
         at_address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         nominal_token_beneficiary: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         oracle: &mut impl IOOracle,
-        in_constructor: bool,
-    ) -> Result<
-        <Self::IOTypes as SystemIOTypesConfig>::NominalTokenValue,
-        DeconstructionSubsystemError,
-    >;
+    ) -> zk_ee::system::DeconstructionResult<Self::IOTypes>;
 
     type Allocator: core::alloc::Allocator + Clone;
     type InitData;
 
+    /// Constructs a new storage model instance from initialization data and an allocator.
     fn construct(init_data: Self::InitData, allocator: Self::Allocator) -> Self;
 
     /// Get amount of pubdata needed to encode current tx diff in bytes.
     fn pubdata_used_by_tx(&self) -> u32;
 
-    /// Used for testing to compare state diffs between forwards and proving runs.
-    fn finish_and_calculate_state_diffs_hash<T: WriteBytes + ?Sized>(
-        self,
+    /// Returns whether the current transaction attempted to grow a
+    /// block-scoped cache past its safe retained-memory limit.
+    fn block_scoped_cache_limit_hit_for_current_tx(&self) -> bool {
+        false
+    }
+
+    /// Returns whether the current transaction exhausted a transaction-local
+    /// cache memory budget.
+    fn transaction_cache_memory_limit_hit_for_current_tx(&self) -> bool {
+        false
+    }
+
+    /// Get current counter of refunds
+    fn get_refund_counter(&'_ self) -> &'_ Self::Resources;
+
+    /// Add resources to refund at the end of transaction
+    fn add_to_refund_counter(&mut self, refund: Self::Resources) -> Result<(), SystemError>;
+
+    /// Persists internal caches to the oracle and result keeper.
+    fn persist_caches(
+        &mut self,
         oracle: &mut impl IOOracle,
-        state_commitment: Option<&mut Self::StorageCommitment>,
-        pubdata_dst: &mut T,
         result_keeper: &mut impl IOResultKeeper<Self::IOTypes>,
-        logger: &mut impl Logger,
-    ) -> Result<Bytes32, InternalError>;
+    );
 
-    ///
-    /// Finish work, there are 3 outputs:
-    /// - state changes: uncompressed state diffs(including new preimages), writes to `results_keeper`
-    /// - pubdata - compressed state diffs(including preimages) that should be posted on the DA layer, writes to `results_keeper` and `pubdata_dst`.
-    /// - new state commitment: if `state_commitment` is `Some` - verifies all the reads, applies writes and updates state commitment
-    ///
-    // Currently, result_keeper accepts storage diffs and preimages.
-    // However, future storage models may require different format, so we'll need to generalize it.
-    fn finish<T: WriteBytes + ?Sized>(
-        self,
-        oracle: &mut impl IOOracle, // oracle is needed here to prove tree
+    /// Reports any new preimages (e.g., bytecode) to the result keeper.
+    fn report_new_preimages(&mut self, result_keeper: &mut impl IOResultKeeper<Self::IOTypes>);
+
+    type StorageKey<'a>: 'a + Clone + Copy + PartialEq + Eq + core::fmt::Debug
+    where
+        Self: 'a;
+
+    type StorageDiff<'a>: 'a + Clone + Copy + PartialEq + Eq + core::fmt::Debug
+    where
+        Self: 'a;
+
+    /// Returns the diff for a specific storage key, if any changes were made.
+    fn get_storage_diff<'a>(&'a self, key: Self::StorageKey<'a>) -> Option<Self::StorageDiff<'a>>;
+
+    /// Returns an iterator over all storage diffs (key, diff pairs).
+    fn storage_diffs_iterator<'a>(
+        &'a self,
+    ) -> impl ExactSizeIterator<Item = (Self::StorageKey<'a>, Self::StorageDiff<'a>)> + Clone;
+
+    /// Updates the storage commitment based on current diffs and reports results.
+    fn update_commitment(
+        &mut self,
         state_commitment: Option<&mut Self::StorageCommitment>,
-        pubdata_dst: &mut T,
-        result_keeper: &mut impl IOResultKeeper<Self::IOTypes>,
+        oracle: &mut impl IOOracle,
         logger: &mut impl Logger,
-    ) -> Result<(), InternalError>;
-
-    /// Get current gas refund counter
-    fn get_refund_counter(&self) -> u32;
-
-    // Add EVM refund to counter
-    fn add_evm_refund(&mut self, refund: u32) -> Result<(), SystemError>;
+        result_keeper: &mut impl IOResultKeeper<Self::IOTypes>,
+    );
 }

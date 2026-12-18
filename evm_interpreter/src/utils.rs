@@ -5,46 +5,75 @@ use ruint::aliases::B160;
 use zk_ee::{system::EthereumLikeTypes, utils::exact_size_chain::ExactSizeChain};
 
 pub fn bytereverse_u256(value: &mut U256) {
-    // assuming LE
-    unsafe {
-        let limbs = value.as_limbs_mut();
-        core::ptr::swap(&mut limbs[0] as *mut u64, &mut limbs[3] as *mut u64);
-        core::ptr::swap(&mut limbs[1] as *mut u64, &mut limbs[2] as *mut u64);
-        for limb in limbs.iter_mut() {
-            *limb = limb.to_be();
-        }
-    }
+    value.bytereverse();
 }
 
 pub fn evm_bytecode_hash(bytecode: &[u8]) -> [u8; 32] {
-    use crypto::sha3::{Digest, Keccak256};
+    use crypto::sha3::Keccak256;
+    use crypto::MiniDigest;
     let hash = Keccak256::digest(bytecode);
     let mut result = [0u8; 32];
-    #[allow(deprecated)]
     result.copy_from_slice(hash.as_slice());
 
     result
 }
 
+/// Largest heap offset the interpreter can address.
+///
+/// Memory offsets and lengths are decided in `u32` on every target: the 4 GiB
+/// limit is far beyond what any transaction gas limit can pay for, and
+/// narrowing to `u32` before any heap growth is charged keeps the
+/// accept/reject decision independent of the width of `usize` (64 bits on the
+/// forward host, 32 on the proving target).
+pub(crate) const MEMORY_LIMIT: u32 = u32::MAX - 31;
+
 impl<S: EthereumLikeTypes> Interpreter<'_, S> {
     #[inline]
     pub(crate) fn cast_to_usize(src: &U256, error_to_set: ExitCode) -> Result<usize, ExitCode> {
-        u256_try_to_usize(src).ok_or(error_to_set)
+        src.try_to_usize().ok_or(error_to_set)
+    }
+
+    /// Casts a 256-bit value to `u64`.
+    ///
+    /// Copy opcodes charge their length-dependent gas and native cost from
+    /// this width-independent value. The charge must happen before the
+    /// narrowing done by [`Self::cast_to_usize`]. A `usize` narrowing accepts
+    /// different lengths on the 64-bit forward host and on the 32-bit proving
+    /// target. A charge after the narrowing therefore makes the two
+    /// executions spend different resources for the same input.
+    #[inline]
+    pub(crate) fn cast_to_u64(src: &U256, error_to_set: ExitCode) -> Result<u64, ExitCode> {
+        src.try_to_u64().ok_or(error_to_set)
+    }
+
+    /// Casts a 256-bit value to `u32`, the width memory offsets and lengths
+    /// are decided in on every target. See [`MEMORY_LIMIT`].
+    #[inline]
+    pub(crate) fn cast_to_u32(src: &U256, error_to_set: ExitCode) -> Result<u32, ExitCode> {
+        src.try_to_u32().ok_or(error_to_set)
     }
 
     /// Helper for casting memory offset and length.
     /// If len is zero, offset is ignored.
+    ///
+    /// The window is accepted or rejected here, in `u32`, before the caller
+    /// can charge for any heap growth. Deciding it after a `usize` narrowing
+    /// instead lets a caller that handles several windows charge for an
+    /// earlier one on the 64-bit forward host only, and the two runs then
+    /// spend different resources for the same input.
     pub(crate) fn cast_offset_and_len(
         offset: &U256,
         len: &U256,
         error_to_set: ExitCode,
     ) -> Result<(usize, usize), ExitCode> {
         if len.is_zero() {
-            Ok((0, 0))
-        } else {
-            let offset = Self::cast_to_usize(offset, error_to_set.clone())?;
-            let len = Self::cast_to_usize(len, error_to_set)?;
-            Ok((offset, len))
+            return Ok((0, 0));
+        }
+        let offset = Self::cast_to_u32(offset, error_to_set.clone())?;
+        let len = Self::cast_to_u32(len, error_to_set)?;
+        match offset.checked_add(len) {
+            Some(end) if end <= MEMORY_LIMIT => Ok((offset as usize, len as usize)),
+            _ => Err(ExitCode::EvmError(EvmError::MemoryLimitOOG)),
         }
     }
 
@@ -75,11 +104,16 @@ impl<S: EthereumLikeTypes> Interpreter<'_, S> {
         offset: usize,
         len: usize,
     ) -> Result<(), ExitCode> {
-        let max_offset = offset.saturating_add(len);
-        let new_heap_size = if max_offset > ((u32::MAX - 31) as usize) {
+        // `offset` and `len` already fit `u32` on the proving target but may
+        // not on the 64-bit host, so widen to `u64`, where the sum cannot
+        // overflow, and compare against the `u32` limit. Kept as plain
+        // arithmetic: this runs on every MLOAD/MSTORE and an `Option`
+        // combinator chain here costs a few cycles per execution.
+        let end = (offset as u64).saturating_add(len as u64);
+        let new_heap_size = if end > MEMORY_LIMIT as u64 {
             return Err(ExitCode::EvmError(EvmError::MemoryLimitOOG));
         } else {
-            max_offset.next_multiple_of(32)
+            (end as usize).next_multiple_of(32)
         };
         let current_heap_size = heap.len();
         if new_heap_size > current_heap_size {
@@ -163,10 +197,12 @@ pub(crate) fn create_quasi_rlp(address: &B160, nonce: u64) -> impl ExactSizeIter
 /// Helper to check if an address is an ethereum precompile
 #[inline(always)]
 pub fn is_precompile(address: &B160) -> bool {
-    let highest_precompile_address = 10;
     let limbs = address.as_limbs();
     if limbs[1] != 0u64 || limbs[2] != 0u64 {
         return false;
     }
-    limbs[0] > 0 && limbs[0] <= highest_precompile_address
+    let Ok(low) = limbs[0].try_into() else {
+        return false;
+    };
+    precompile_addresses::PRECOMPILE_ADDRESSES_LOWS.contains(&low)
 }

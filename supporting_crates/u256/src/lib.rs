@@ -2,6 +2,8 @@
 
 // Custom types below are NOT Copy in Rust's sense, even though Clone internally would use copy
 
+mod conversions;
+
 #[cfg(any(not(feature = "delegation"), not(target_arch = "riscv32"), test))]
 mod naive;
 
@@ -13,6 +15,12 @@ mod risc_v;
 
 #[cfg(all(feature = "delegation", target_arch = "riscv32"))]
 pub use self::risc_v::U256;
+
+#[inline(always)]
+pub fn init() {
+    #[cfg(all(feature = "delegation", target_arch = "riscv32"))]
+    delegated_u256::init();
+}
 
 #[derive(Debug)]
 pub struct BitIteratorBE<Slice: AsRef<[u64]>> {
@@ -64,6 +72,24 @@ mod tests {
             naive::U256::from_limbs(limbs),
             risc_v::U256::from_limbs(limbs),
         )
+    }
+
+    #[test]
+    fn try_to_u32_is_bounded_and_matches_between_implementations() {
+        delegated_u256::init();
+        let cases: [([u64; 4], Option<u32>); 6] = [
+            ([0, 0, 0, 0], Some(0)),
+            ([u32::MAX as u64, 0, 0, 0], Some(u32::MAX)),
+            ([u32::MAX as u64 + 1, 0, 0, 0], None),
+            ([u64::MAX, 0, 0, 0], None),
+            ([1, 1, 0, 0], None),
+            ([1, 0, 0, 1], None),
+        ];
+        for (limbs, expected) in cases {
+            let (naive, risc_v) = from_limbs(limbs);
+            assert_eq!(naive.try_to_u32(), expected, "naive {limbs:?}");
+            assert_eq!(risc_v.try_to_u32(), expected, "risc_v {limbs:?}");
+        }
     }
 
     #[test]

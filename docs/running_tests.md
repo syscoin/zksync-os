@@ -1,10 +1,10 @@
 # Tests
 
-We have three types of integration testing for ZKsyncOS:
+We have three main testing tracks for ZKsyncOS:
 
 - [Instances](../tests/instances/): hand-written transaction tests, benchmarks and test vectors for precompiles. Are written using our [testing rig](../tests/rig/).
 - [Fuzzing](../tests/fuzzer/): fuzzing for several parts of the system, including transaction processing.
-- [EVM tester](https://github.com/matter-labs/era-evm-tester/): tool to run the EF EVM tests on ZKsyncOS.
+- [EVM tester](../tests/evm_tester/): in-repo setup to run Ethereum Foundation EVM tests against ZKsyncOS.
 
 Detailed instructions for building ZKsyncOS can be found in the [README](../README.md).
 
@@ -18,7 +18,7 @@ The `run_block` function will do two things. First, it will call the `run_forwar
 
 - [`proof_running_system`](../proof_running_system/) defines the concrete instantiation needed for proving, including a wrapper called `run_proving` to run the bootloader's `run_prepared`.
 - [`zksync_os`](../zksync_os/src/main.rs) defines the main function in the RISC-V binary that will be proven as a call to `run_proving`.
-- [`zksync_os_runner`](../zksync_os_runner/src/lib.rs) defines a `run` function that takes the RISC-V binary and the initial oracle (non-determinism source) and simulates the execution of that binary. This is done using our [`risc_v_simulator`](https://github.com/matter-labs/zksync-airbender/tree/main/risc_v_simulator).  This is the method called by the testing rig for the proof run.
+- [`zksync_os_runner`](../zksync_os_runner/src/lib.rs) defines a `run` function that takes the path to the built RISC-V program (a `dist/<app>/` directory produced by `cargo airbender build`) and pre-recorded non-determinism input words, and simulates the execution of that binary via airbender-platform's `TranspilerRunner`. This is the method called by the testing rig for the proof run.
 
 Note that this flow isn't running the actual prover, just simulating the execution that will be proved.
 To actually compute the proof after both runs, the `e2e_proving` feature needs to be enabled.
@@ -37,27 +37,57 @@ This includes both:
  - Randomized mutations guided by code coverage.
 
 At present, we use `libFuzzer` to apply both random and metamorphic mutations.
-The resulting test cases are then executed using [EVM tester](https://github.com/matter-labs/era-evm-tester/)
+The resulting test cases are then executed using the [EVM tester](../tests/evm_tester/)
 to validate correctness and detect panics or discrepancies.
 
 Both fuzzing strategies are executed on a daily basis as part of our testing pipeline:
  - Fuzzing of the primitives runs daily using [GitHub Actions](../.github/workflows/fuzz.yml) 
  - Metamorphic testing runs continuously in our cloud-based test infrastructure for deeper, longer fuzzing sessions.
 
-## EVM tester
+## Code coverage
 
-The [EVM tester](https://github.com/matter-labs/era-evm-tester/) is a tool for parsing and running the [EVM test suite](https://github.com/ethereum/tests/tree/) compiled by the Ethereum Foundation.
+The [`coverage_scripts/`](../coverage_scripts/) directory contains tooling for generating per-crate code coverage reports using [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov).
 
-To run it on ZKsyncOS, you first need to clone the tester and switch to the `zk-ee` branch. Next, you can modify the Cargo.toml file from the `evm_tester` crate to make it use a local version of ZKsyncOS, otherwise it will fetch it from github.
-
-Once prepared, the command to run all the tests is:
-
-```raw
-cargo run --bin evm-tester --features zksync_os_forward_system/no_print --release -- --environment=ZKOS --path ethereum-tests/GeneralStateTests/
+Prerequisites (one-time):
+```bash
+cargo install cargo-llvm-cov
+rustup component add llvm-tools-preview
 ```
 
-To debug, one can run a single test by specifying a file and a label, for instance:
+Run tests and show a per-crate coverage summary table:
+```bash
+coverage_scripts/coverage.sh summary
+```
 
-```raw
-cargo run --bin evm-tester  --release -- --environment=ZKOS --path ethereum-tests/GeneralStateTests/stCreateTest/CreateAddressWarmAfterFail.json --label create2-oog-post-constr
+Generate an HTML report for file-level drill-down:
+```bash
+coverage_scripts/coverage.sh html --open
+```
+
+Generate an LCOV file (for external tooling or CI):
+```bash
+coverage_scripts/coverage.sh lcov
+```
+
+Re-generate a report from the last test run without re-running tests:
+```bash
+coverage_scripts/coverage.sh report html
+```
+
+Results are saved to `coverage_results/` (gitignored). Some crates are excluded from the test run due to local compilation issues (`evm_interpreter`, `basic_system`) or missing resources (`multiblock_batch_tests`, which requires a pre-built RISC-V binary), but their code is still covered when exercised by integration tests from other packages.
+
+## EVM tester
+
+The in-repo [`tests/evm_tester`](../tests/evm_tester/) crate is used to parse and run the [EVM execution spec tests](https://github.com/ethereum/execution-spec-tests) compiled by the Ethereum Foundation.
+
+Prepare fixtures once:
+
+```bash
+cd tests/evm_tester && ./download_ethereum_fixtures.sh
+```
+
+Run:
+
+```bash
+cd tests/evm_tester && cargo run --bin evm-tester --release --features zksync_os_forward_system/no_print
 ```

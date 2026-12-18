@@ -1,19 +1,10 @@
 #![cfg_attr(all(not(feature = "testing"), not(test)), no_std)]
 #![feature(allocator_api)]
 #![allow(incomplete_features)]
-#![feature(generic_const_exprs)]
-#![feature(array_chunks)]
-#![feature(get_mut_unchecked)]
-#![feature(const_type_id)]
-#![feature(vec_push_within_capacity)]
-#![feature(ptr_alignment_type)]
 #![feature(btreemap_alloc)]
-#![feature(maybe_uninit_array_assume_init)]
-#![feature(ptr_metadata)]
-#![feature(alloc_layout_extra)]
-#![feature(slice_from_ptr_range)]
+#![feature(unsafe_cell_access)]
+#![feature(split_array)]
 #![feature(int_roundings)]
-#![feature(maybe_uninit_write_slice)]
 #![allow(clippy::type_complexity)]
 #![allow(clippy::new_without_default)]
 #![allow(clippy::needless_lifetimes)]
@@ -34,5 +25,7 @@
 )]
 
 extern crate alloc;
+#[cfg(not(target_arch = "riscv32"))]
+extern crate std;
 
 pub mod bootloader;

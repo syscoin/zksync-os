@@ -12,19 +12,21 @@ categories.workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-ruint = { version = "1.12.3", default-features = false, features = ["alloc"] }
+ruint = { workspace = true, default-features = false }
+u256 = { path = "../supporting_crates/u256", default-features = false }
+arrayvec = { workspace = true, default-features = false }
 zk_ee = { path = "../zk_ee", default-features = false }
-crypto = { path = "../crypto", default-features = false }
-arrayvec = { version = "0.7.4", default-features = false }
-either = { version = "*", default-features = false }
+crypto = { workspace = true }
+either = { workspace = true, default-features = false }
 cycle_marker = { path = "../cycle_marker" }
-strum_macros = "0.27.1"
-paste = "1.0.15"
-zksync_os_evm_errors = { workspace = true, default-features = false }
+strum_macros = { workspace = true }
+paste = { workspace = true }
 
 [features]
+dev-frame-vm = ["zk_ee/dev-frame-vm"]
 eip-7645 = []
 default = []
 testing = ["zk_ee/testing"]
 cycle_marker = ["cycle_marker/log_to_file"]
 error_origins = []
+delegation = ["u256/delegation", "zk_ee/delegation"]

@@ -34,15 +34,21 @@ impl<R: Resources> SystemFunction<R, Bn254PairingCheckErrors> for Bn254PairingCh
             let num_pairs = src.len() / 192;
             let ergs_cost = BN254_PAIRING_STATIC_COST_ERGS
                 + BN254_PAIRING_COST_PER_PAIR_ERGS.times(num_pairs as u64);
-            let native_cost = (num_pairs as u64) * BN254_PAIRING_PER_PAIR_NATIVE_COST
-                + BN254_PAIRING_BASE_NATIVE_COST;
+            // Pairing has a large fixed cost (final exponentiation) charged once
+            // when there is any pairing work, plus a per-pair Miller-loop cost.
+            let native_cost = if num_pairs == 0 {
+                0
+            } else {
+                BN254_PAIRING_BASE_NATIVE_COST
+                    + (num_pairs as u64) * BN254_PAIRING_PER_PAIR_NATIVE_COST
+            };
 
             resources.charge(&R::from_ergs_and_native(
                 ergs_cost,
                 <R::Native as zk_ee::system::Computational>::from_computational(native_cost),
             ))?;
 
-            if src.len() % 192 != 0 {
+            if !src.len().is_multiple_of(192) {
                 return Err(interface_error!(
                     Bn254PairingCheckInterfaceError::InvalidPairingSize
                 ));
@@ -85,7 +91,7 @@ fn bn254_pairing_check_inner<A: Allocator>(
         for (dst, src) in buffer.iter_mut().zip(&mut src_iter) {
             *dst = *src;
         }
-        let mut it = buffer.array_chunks::<32>();
+        let mut it = buffer.as_chunks::<32>().0.iter();
         unsafe {
             let mut g1_x = *it.next().unwrap_unchecked();
             let mut g1_y = *it.next().unwrap_unchecked();
@@ -163,7 +169,6 @@ mod test {
     use zk_ee::reference_implementations::DecreasingNative;
     use zk_ee::system::Resource;
 
-    #[ignore = "requires single threaded runner"]
     #[test]
     fn test_pairing_inner() {
         let allocator = std::alloc::Global;
@@ -188,7 +193,6 @@ mod test {
         assert!(bn254_pairing_check_inner(2, src.as_slice(), allocator).unwrap());
     }
 
-    #[ignore = "requires single threaded runner"]
     #[test]
     fn test_pairing_external() {
         let allocator = std::alloc::Global;

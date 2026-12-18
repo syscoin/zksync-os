@@ -13,13 +13,14 @@ use rig::basic_system::system_implementation::flat_storage_model::{
     FlatStorageCommitment, TREE_HEIGHT,
 };
 use rig::chain::TestingOracleFactory;
+use rig::forward_system::run::convert_alloy::FromAlloy;
 use rig::forward_system::run::query_processors::{
-    BlockMetadataResponder, DACommitmentSchemeResponder, GenericPreimageResponder, TxDataResponder,
-    ZKProofDataResponder,
+    BlockMetadataResponder, ChainConfigResponder, DACommitmentSchemeResponder,
+    GenericPreimageResponder, TxDataResponder, ZKProofDataResponder,
 };
 use rig::forward_system::run::test_impl::{InMemoryPreimageSource, InMemoryTree};
 use rig::forward_system::run::ReadStorage;
-use rig::oracle_provider::{MemorySource, OracleQueryProcessor, ZkEENonDeterminismSource};
+use rig::oracle_provider::{OracleQueryProcessor, RamPeek, ZkEENonDeterminismSource};
 use rig::ruint::aliases::B160;
 use rig::zk_ee::common_structs::{
     da_commitment_scheme::DACommitmentScheme, derive_flat_storage_key, ProofData,
@@ -29,11 +30,13 @@ use rig::zk_ee::oracle::simple_oracle_query::SimpleOracleQuery;
 use rig::zk_ee::oracle::usize_serialization::dyn_usize_iterator::DynUsizeIterator;
 use rig::zk_ee::oracle::usize_serialization::{UsizeDeserializable, UsizeSerializable};
 use rig::zk_ee::storage_types::{InitialStorageSlotData, StorageAddress};
+use rig::zk_ee::system::metadata::chain_config::ChainConfig;
 use rig::zk_ee::system::metadata::zk_metadata::BlockMetadataFromOracle;
 use rig::zk_ee::types_config::EthereumIOTypesConfig;
 use rig::zk_ee::utils::Bytes32;
 use rig::zksync_os_interface::traits::TxListSource;
-use rig::Chain;
+use rig::TestingFramework;
+use zksync_os_tests_common::zksync_tx::ZKsyncTxEnvelope;
 
 /// Malicious storage responder that returns non-zero initial values for new storage slots
 #[derive(Clone, Debug)]
@@ -51,7 +54,7 @@ impl<S: ReadStorage> MaliciousStorageResponder<S> {
         &[InitialStorageSlotQuery::<EthereumIOTypesConfig>::QUERY_ID];
 }
 
-impl<S: ReadStorage, M: MemorySource> OracleQueryProcessor<M> for MaliciousStorageResponder<S> {
+impl<S: ReadStorage> OracleQueryProcessor for MaliciousStorageResponder<S> {
     fn supported_query_ids(&self) -> Vec<u32> {
         Self::SUPPORTED_QUERY_IDS.to_vec()
     }
@@ -64,8 +67,8 @@ impl<S: ReadStorage, M: MemorySource> OracleQueryProcessor<M> for MaliciousStora
         &mut self,
         query_id: u32,
         query: Vec<usize>,
-        _memory: &M,
-    ) -> Box<dyn ExactSizeIterator<Item = usize> + 'static> {
+        _memory: &dyn RamPeek,
+    ) -> Box<dyn ExactSizeIterator<Item = usize> + 'static + Send + Sync> {
         assert!(Self::SUPPORTED_QUERY_IDS.contains(&query_id));
 
         match query_id {
@@ -121,19 +124,17 @@ impl InvalidInitialValueOracleFactory {
     fn new(targets: Vec<(B160, Bytes32)>) -> Self {
         Self { targets }
     }
-}
 
-impl TestingOracleFactory<false> for InvalidInitialValueOracleFactory {
-    fn create_oracle<M: MemorySource>(
+    fn build_oracle(
         &self,
         block_metadata: BlockMetadataFromOracle,
+        chain_config: ChainConfig,
         state_tree: InMemoryTree<false>,
         preimage_source: InMemoryPreimageSource,
         tx_source: TxListSource,
         proof_data: Option<ProofData<FlatStorageCommitment<{ TREE_HEIGHT }>>>,
         da_commitment_scheme: Option<DACommitmentScheme>,
-        _add_uart: bool,
-    ) -> ZkEENonDeterminismSource<M> {
+    ) -> ZkEENonDeterminismSource {
         // Create a malicious oracle manually instead of using the default factory
         let block_metadata_responder = BlockMetadataResponder { block_metadata };
         let tx_data_responder = TxDataResponder {
@@ -151,11 +152,12 @@ impl TestingOracleFactory<false> for InvalidInitialValueOracleFactory {
         let zk_proof_data_responder = ZKProofDataResponder { data: proof_data };
 
         let da_commitment_scheme_responder = DACommitmentSchemeResponder {
-            da_commitment_scheme: da_commitment_scheme,
+            da_commitment_scheme,
         };
 
         let mut oracle = ZkEENonDeterminismSource::default();
         oracle.add_external_processor(block_metadata_responder);
+        oracle.add_external_processor(ChainConfigResponder { chain_config });
         oracle.add_external_processor(tx_data_responder);
         oracle.add_external_processor(preimage_responder);
         oracle.add_external_processor(malicious_storage_responder);
@@ -166,11 +168,63 @@ impl TestingOracleFactory<false> for InvalidInitialValueOracleFactory {
     }
 }
 
+impl TestingOracleFactory<false> for InvalidInitialValueOracleFactory {
+    fn create_forward_oracle(
+        &self,
+        block_metadata: BlockMetadataFromOracle,
+        chain_config: ChainConfig,
+        state_tree: InMemoryTree<false>,
+        preimage_source: InMemoryPreimageSource,
+        tx_source: TxListSource,
+        _fri_sidecar: rig::fri::InMemoryFriProofSidecarSource,
+        _fri_artifacts: Option<std::sync::Arc<rig::forward_system::run::FriVerifierArtifacts>>,
+        proof_data: Option<ProofData<FlatStorageCommitment<{ TREE_HEIGHT }>>>,
+        da_commitment_scheme: Option<DACommitmentScheme>,
+        _add_uart: bool,
+        _use_native_callable_oracles: bool,
+    ) -> ZkEENonDeterminismSource {
+        self.build_oracle(
+            block_metadata,
+            chain_config,
+            state_tree,
+            preimage_source,
+            tx_source,
+            proof_data,
+            da_commitment_scheme,
+        )
+    }
+
+    fn create_proof_oracle(
+        &self,
+        block_metadata: BlockMetadataFromOracle,
+        chain_config: ChainConfig,
+        state_tree: InMemoryTree<false>,
+        preimage_source: InMemoryPreimageSource,
+        tx_source: TxListSource,
+        _fri_sidecar: rig::fri::InMemoryFriProofSidecarSource,
+        _fri_artifacts: Option<std::sync::Arc<rig::forward_system::run::FriVerifierArtifacts>>,
+        proof_data: Option<ProofData<FlatStorageCommitment<{ TREE_HEIGHT }>>>,
+        da_commitment_scheme: Option<DACommitmentScheme>,
+        _add_uart: bool,
+        _use_native_callable_oracles: bool,
+    ) -> ZkEENonDeterminismSource {
+        self.build_oracle(
+            block_metadata,
+            chain_config,
+            state_tree,
+            preimage_source,
+            tx_source,
+            proof_data,
+            da_commitment_scheme,
+        )
+    }
+}
+
 #[test]
 #[should_panic(expected = "Initial value of empty slot must be trivial")]
 fn test_initial_slot_value_assertion() {
-    let mut chain = Chain::empty(None);
-    let wallet = chain.random_signer();
+    let mut tester = TestingFramework::new();
+    let wallet = tester.random_signer();
 
     let contract_address = address!("1000000000000000000000000000000000000001");
 
@@ -178,22 +232,13 @@ fn test_initial_slot_value_assertion() {
     // function store(uint256 value) { data = value; }
     let simple_storage_bytecode = hex::decode("6080604052348015600e575f5ffd5b50600436106026575f3560e01c80636057361d14602a575b5f5ffd5b60406004803603810190603c9190607d565b6042565b005b805f8190555050565b5f5ffd5b5f819050919050565b605f81604f565b81146068575f5ffd5b50565b5f813590506077816058565b92915050565b5f60208284031215608f57608e604b565b5b5f609a84828501606b565b9150509291505056fea26469706673582212209a9900f35fcdc7903c2ece72cf1b055b4dda7395c3555e100df93ef7977e707064736f6c634300081e0033").unwrap();
 
-    chain.set_balance(
-        B160::from_be_bytes(wallet.address().into_array()),
-        U256::from(1_000_000_000_000_000_u64),
-    );
-    chain.set_evm_bytecode(
-        B160::from_be_bytes(contract_address.into_array()),
-        &simple_storage_bytecode,
-    );
-
     // Create a transaction that calls store(42) which writes to storage slot 0
     // Function selector for store(uint256): 6057361d
     let calldata =
         hex::decode("6057361d000000000000000000000000000000000000000000000000000000000000002a")
             .unwrap();
 
-    let encoded_tx = {
+    let tx = {
         let tx = TxEip2930 {
             chain_id: 37u64,
             nonce: 0,
@@ -204,17 +249,21 @@ fn test_initial_slot_value_assertion() {
             input: calldata.into(),
             access_list: Default::default(),
         };
-        rig::utils::sign_and_encode_alloy_tx(tx, &wallet)
+        ZKsyncTxEnvelope::from_eth_tx(tx, wallet.clone())
     };
 
     // Use the malicious oracle factory that should trigger the assertion
     let malicious_factory = InvalidInitialValueOracleFactory::new(vec![(
-        B160::from_be_bytes(contract_address.into_array()),
+        B160::from_alloy(contract_address),
         Bytes32::zero(),
     )]);
 
+    tester = tester
+        .with_balance(wallet.address(), U256::from(1_000_000_000_000_000_u64))
+        .with_evm_contract(contract_address, &simple_storage_bytecode)
+        .with_custom_oracle_factory(malicious_factory);
+
     // This should panic with "initial value of empty slot must be trivial"
     // when the oracle returns invalid initial values for empty storage slots
-    let _result =
-        chain.run_block_with_oracle_factory(vec![encoded_tx], None, None, None, &malicious_factory);
+    let _result = tester.execute_block(vec![tx]);
 }

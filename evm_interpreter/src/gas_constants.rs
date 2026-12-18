@@ -11,6 +11,9 @@ pub const SELFDESTRUCT: u64 = 5000;
 pub const CREATE: u64 = 32000;
 pub const CALLVALUE: u64 = 9000;
 pub const NEWACCOUNT: u64 = 25000;
+// SYSCOIN: Frame account creation uses the same 120-byte charge for every opcode.
+#[cfg(feature = "dev-frame-vm")]
+pub const FRAME_NEW_ACCOUNT_STATE_GAS: u64 = 120 * 1_530;
 pub const EXP: u64 = 10;
 pub const MEMORY: u64 = 3;
 pub const LOG: u64 = 375;

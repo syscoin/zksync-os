@@ -4,6 +4,7 @@ use crate::gas::gas_utils;
 use crate::gas_constants::{CALLVALUE, CALL_STIPEND, NEWACCOUNT};
 use core::fmt::Write;
 use core::mem;
+use zk_ee::common_structs::system_hooks::HooksStorage;
 use zk_ee::common_structs::CalleeAccountProperties;
 use zk_ee::system::errors::interface::InterfaceError;
 use zk_ee::system::errors::runtime::RuntimeError;
@@ -11,8 +12,8 @@ use zk_ee::system::errors::subsystem::SubsystemError;
 use zk_ee::system::tracer::evm_tracer::EvmTracer;
 use zk_ee::system::tracer::Tracer;
 use zk_ee::system::*;
+use zk_ee::system_log;
 use zk_ee::types_config::SystemIOTypesConfig;
-use zk_ee::utils::b160_to_u256;
 use zk_ee::{interface_error, internal_error, wrap_error};
 
 impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Interpreter<'ee, S> {
@@ -35,6 +36,8 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
             stack: stack_space,
             returndata: &[],
             is_static: false,
+            #[cfg(feature = "dev-frame-vm")]
+            is_frame_proof: false,
             caller: empty_address,
             address: empty_address,
             calldata: &[],
@@ -42,7 +45,7 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
             returndata_location: 0..0,
             bytecode: &[],
             bytecode_preprocessing: empty_preprocessing,
-            call_value: U256::ZERO,
+            call_value: U256::zero(),
             is_constructor: false,
             pending_os_request: None,
         })
@@ -51,6 +54,7 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
     fn start_executing_frame<'a, 'i: 'ee, 'h: 'ee>(
         &'a mut self,
         system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
         frame_state: ExecutionEnvironmentLaunchParams<'i, S>,
         heap: SliceVec<'h, u8>,
         tracer: &mut impl Tracer<S>,
@@ -135,6 +139,8 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
                 this_address = caller;
             }
             CallModifier::Static => is_static = true,
+            #[cfg(feature = "dev-frame-vm")]
+            CallModifier::FrameProof => is_static = true,
             CallModifier::DelegateStatic => {
                 caller_address = callers_caller;
                 this_address = caller;
@@ -193,18 +199,23 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
         self.address = this_address;
         self.caller = caller_address;
         self.is_static = is_static;
+        #[cfg(feature = "dev-frame-vm")]
+        {
+            self.is_frame_proof = modifier == CallModifier::FrameProof;
+        }
         self.is_constructor = is_constructor;
         self.calldata = calldata;
         self.heap = heap;
-        self.call_value = nominal_token_value;
+        self.call_value = U256::from(nominal_token_value);
 
-        self.execute_till_yield_point(system, tracer)
+        self.execute_till_yield_point(system, hooks, tracer)
     }
 
     /// Note: panics if `pending_os_request` is None
     fn continue_after_preemption<'a, 'res: 'ee>(
         &'a mut self,
         system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
         returned_resources: S::Resources,
         call_request_result: CallResult<'res, S>,
         tracer: &mut impl Tracer<S>,
@@ -232,9 +243,7 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
 
         match call_request_result {
             CallResult::PreparationStepFailed => {
-                let _ = system
-                    .get_logger()
-                    .write_fmt(format_args!("Call failed, out of gas\n"));
+                system_log!(system, "Call failed, out of gas\n");
                 // we fail because it's caller's failure
                 let exit_code = EvmError::OutOfGas.into();
                 return self.create_immediate_return_state(system, exit_code, tracer);
@@ -246,7 +255,11 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
                         // passing a desired part of them to the callee, If particular EE wants to
                         // follow some not-true resource policy, it can make adjustments here before
                         // continuing the execution
-                        self.copy_returndata_to_heap(return_values.returndata);
+                        if let Err(exit_code) =
+                            self.copy_returndata_to_heap(return_values.returndata)
+                        {
+                            return self.create_immediate_return_state(system, exit_code, tracer);
+                        }
                     }
                     PendingOsRequest::Create(_) => {
                         // NOTE: failed deployments may have non-empty returndata
@@ -262,7 +275,11 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
             CallResult::Successful { return_values } => {
                 match preemption_reason {
                     PendingOsRequest::Call => {
-                        self.copy_returndata_to_heap(return_values.returndata);
+                        if let Err(exit_code) =
+                            self.copy_returndata_to_heap(return_values.returndata)
+                        {
+                            return self.create_immediate_return_state(system, exit_code, tracer);
+                        }
                         self.stack.push_one().expect("must have enough space");
                     }
                     PendingOsRequest::Create(deployed_at) => {
@@ -272,20 +289,21 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
                         self.returndata = return_values.returndata;
                         // we need to push address to stack
                         self.stack
-                            .push(&b160_to_u256(deployed_at))
+                            .push(&U256::from_b160(deployed_at))
                             .expect("must have enough space");
                     }
                 }
             }
         }
 
-        self.execute_till_yield_point(system, tracer)
+        self.execute_till_yield_point(system, hooks, tracer)
     }
 
     fn calculate_resources_passed_in_external_call(
         resources_available_in_caller_frame: &mut S::Resources,
         call_request: &ExternalCallRequest<S>,
         callee_parameters: &CalleeAccountProperties,
+        frame_pricing: bool,
     ) -> Result<S::Resources, Self::SubsystemError> {
         let mut stipend = None;
 
@@ -298,7 +316,13 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
 
             // Positive value cost and stipend
             stipend = if !is_delegate && !call_request.nominal_token_value.is_zero() {
-                let positive_value_cost = S::Resources::from_ergs(Ergs(CALLVALUE * ERGS_PER_GAS));
+                // Bogota charges the stipend to the caller before granting it to the child.
+                let value_cost = if frame_pricing {
+                    CALLVALUE + CALL_STIPEND
+                } else {
+                    CALLVALUE
+                };
+                let positive_value_cost = S::Resources::from_ergs(Ergs(value_cost * ERGS_PER_GAS));
                 resources_available_in_caller_frame.charge(&positive_value_cost)?;
                 Some(Ergs(CALL_STIPEND * ERGS_PER_GAS))
             } else {
@@ -309,7 +333,8 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
             let callee_is_empty = callee_parameters.nonce == 0
                 && callee_parameters.unpadded_code_len == 0
                 && callee_parameters.nominal_token_balance.is_zero();
-            if !is_callcode_or_delegate
+            if !frame_pricing
+                && !is_callcode_or_delegate
                 && !call_request.nominal_token_value.is_zero()
                 && callee_is_empty
             {
@@ -340,6 +365,33 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
         Ok(resources_to_pass)
     }
 
+    fn before_reading_callee<'a, 'i: 'ee, 'h: 'ee>(
+        system: &mut System<S>,
+        call_request: &mut ExternalCallRequest<S>,
+        callstack_depth: usize,
+        tracer: &mut impl Tracer<S>,
+    ) -> Result<bool, Self::SubsystemError>
+    where
+        S::IO: IOSubsystemExt,
+    {
+        // On EVM, CREATE(2) should fail before warming up the callee if:
+        // 1. Callstack depth limit is reached
+        // 2. Caller has insufficient balance
+        // 3. Caller's nonce would overflow
+        // However, if conditions 1 or 2 happens during a CALL, the callee
+        // is warmed up.
+        // TODO(EVM-1365): some checks are duplicated here and in [before_executing_frame],
+        // we should refactor to avoid such duplication.
+        if call_request.modifier == CallModifier::Constructor {
+            if let Some(error) = constructor_pre_checks(system, call_request, callstack_depth)? {
+                emit_pre_frame_call_error(call_request, callstack_depth, tracer, &error);
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
     fn before_executing_frame<'a, 'i: 'ee, 'h: 'ee>(
         system: &mut System<S>,
         frame_state: &mut ExecutionEnvironmentLaunchParams<'i, S>,
@@ -348,42 +400,13 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
     where
         S::IO: IOSubsystemExt,
     {
-        if frame_state.environment_parameters.callstack_depth > 1024 {
-            let _ = system
-                .get_logger()
-                .write_fmt(format_args!("Callstack is too deep\n",));
-
-            tracer.evm_tracer().on_call_error(&EvmError::CallTooDeep);
+        if let Some(error) = check_depth_and_balance(
+            system,
+            &mut frame_state.external_call,
+            frame_state.environment_parameters.callstack_depth,
+        )? {
+            tracer.evm_tracer().on_call_error(&error);
             return Ok(false);
-        }
-
-        // Check caller has enough balance for token transfer
-        if !frame_state.external_call.nominal_token_value.is_zero()
-            && !frame_state.external_call.is_delegate()
-        {
-            let caller_balance = frame_state
-                .external_call
-                .available_resources
-                .with_infinite_ergs(|inf_resources| {
-                    system.io.read_account_properties(
-                        THIS_EE_TYPE,
-                        inf_resources,
-                        &frame_state.external_call.caller,
-                        AccountDataRequest::empty().with_nominal_token_balance(),
-                    )
-                })?
-                .nominal_token_balance
-                .0;
-
-            if caller_balance < frame_state.external_call.nominal_token_value {
-                let _ = system
-                    .get_logger()
-                    .write_fmt(format_args!("Not enough balance for transfer\n",));
-                tracer
-                    .evm_tracer()
-                    .on_call_error(&EvmError::InsufficientBalance);
-                return Ok(false);
-            }
         }
 
         if frame_state.external_call.modifier == CallModifier::Constructor {
@@ -427,9 +450,7 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
             // We need to check this here (not when we actually deploy the code)
             // because if this check fails the constructor shouldn't be executed.
             if deployee_code_len != 0 || deployee_nonce != 0 {
-                let _ = system
-                    .get_logger()
-                    .write_fmt(format_args!("Deployment on existing account\n",));
+                system_log!(system, "Deployment on existing account\n",);
                 frame_state
                     .external_call
                     .available_resources
@@ -447,4 +468,128 @@ impl<'ee, S: EthereumLikeTypes> ExecutionEnvironment<'ee, S, EvmErrors> for Inte
 
         Ok(true)
     }
+}
+
+/// Checks call depth limit and caller balance.
+/// Used by both `before_reading_callee` and `before_executing_frame`.
+fn check_depth_and_balance<S: EthereumLikeTypes>(
+    system: &mut System<S>,
+    call_request: &mut ExternalCallRequest<S>,
+    callstack_depth: usize,
+) -> Result<Option<EvmError>, SubsystemError<EvmErrors>>
+where
+    S::IO: IOSubsystemExt,
+{
+    if callstack_depth > 1024 {
+        system_log!(system, "Callstack is too deep\n",);
+        return Ok(Some(EvmError::CallTooDeep));
+    }
+
+    // Check caller has enough balance for token transfer
+    if !call_request.nominal_token_value.is_zero() && !call_request.is_delegate() {
+        let caller_balance = call_request
+            .available_resources
+            .with_infinite_ergs(|inf_resources| {
+                system.io.read_account_properties(
+                    THIS_EE_TYPE,
+                    inf_resources,
+                    &call_request.caller,
+                    AccountDataRequest::empty().with_nominal_token_balance(),
+                )
+            })?
+            .nominal_token_balance
+            .0;
+
+        if caller_balance < call_request.nominal_token_value {
+            system_log!(system, "Not enough balance for transfer\n",);
+            return Ok(Some(EvmError::InsufficientBalance));
+        }
+    }
+
+    Ok(None)
+}
+
+/// Checks that must pass before a CREATE/CREATE2 callee is read:
+/// depth, balance, and nonce overflow (read-only check).
+fn constructor_pre_checks<S: EthereumLikeTypes>(
+    system: &mut System<S>,
+    call_request: &mut ExternalCallRequest<S>,
+    callstack_depth: usize,
+) -> Result<Option<EvmError>, SubsystemError<EvmErrors>>
+where
+    S::IO: IOSubsystemExt,
+{
+    if let Some(error) = check_depth_and_balance(system, call_request, callstack_depth)? {
+        return Ok(Some(error));
+    }
+
+    // Read-only nonce overflow check (actual increment happens in before_executing_frame)
+    if callstack_depth > 0 {
+        let caller_nonce = call_request
+            .available_resources
+            .with_infinite_ergs(|inf_resources| {
+                system.io.read_account_properties(
+                    THIS_EE_TYPE,
+                    inf_resources,
+                    &call_request.caller,
+                    AccountDataRequest::empty().with_nonce(),
+                )
+            })?
+            .nonce
+            .0;
+        if caller_nonce == u64::MAX {
+            return Ok(Some(EvmError::NonceOverflow));
+        }
+    }
+
+    Ok(None)
+}
+
+/// Wraps a pre-frame call error in a synthetic pseudo-frame open/close sequence.
+///
+/// Errors detected in `before_reading_callee` occur before `on_new_execution_frame` has been
+/// called for the child frame. Without wrapping, the tracer attributes these errors to the
+/// parent frame. This helper emits `on_new_execution_frame` / `on_call_error` /
+/// `after_execution_frame_completed` so the tracer sees a complete child frame, matching
+/// Geth's `captureBegin`/`captureEnd` bracketing for pre-check failures.
+fn emit_pre_frame_call_error<S: EthereumLikeTypes>(
+    call_request: &ExternalCallRequest<S>,
+    callstack_depth: usize,
+    tracer: &mut impl Tracer<S>,
+    error: &EvmError,
+) {
+    let launch_params = ExecutionEnvironmentLaunchParams {
+        external_call: ExternalCallRequest {
+            available_resources: S::Resources::empty(),
+            ergs_to_pass: call_request.ergs_to_pass,
+            caller: call_request.caller,
+            callee: call_request.callee,
+            callers_caller: call_request.callers_caller,
+            modifier: call_request.modifier,
+            input: call_request.input,
+            nominal_token_value: call_request.nominal_token_value,
+            call_scratch_space: None,
+        },
+        environment_parameters: EnvironmentParameters {
+            scratch_space_len: 0,
+            callstack_depth,
+            callee_account_properties: CalleeAccountProperties {
+                ee_type: 0,
+                nonce: 0,
+                nominal_token_balance: U256::ZERO.into(),
+                bytecode: &[],
+                code_version: 0,
+                unpadded_code_len: 0,
+                artifacts_len: 0,
+            },
+        },
+    };
+
+    tracer.on_new_execution_frame(&launch_params);
+    tracer.evm_tracer().on_call_error(error);
+    let resources = S::Resources::empty();
+    let result = CallResult::Failed {
+        return_values: ReturnValues::empty(),
+    };
+    tracer.after_execution_frame_completed(Some((&resources, &result)));
 }

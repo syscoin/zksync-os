@@ -8,6 +8,10 @@ permissions: read-all
 
 env:
     CARGO_INCREMENTAL: 0
+    ZKSYNC_RISC_V_RUN: true
+    CI: true
+    ZKSYNC_USE_CUDA_STUBS: true
+    CARGO_PROFILE_RELEASE_DEBUG: "false"
 
 # Cancel previous runs that might be caused by appbin update
 concurrency:
@@ -15,62 +19,145 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
-    tests:
-        name: tests
-        runs-on: [matterlabs-ci-runner-high-performance]
+    frame_conformance:
+        name: Private frame conformance
+        if: github.repository == 'syscoin/zksync-os'
+        runs-on: ubuntu-latest
+        env:
+            # SYSCOIN: avoid libgit2 TLS failures fetching the locked Airbender revision.
+            CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   rustflags: ""
-            - name: Setup
+            - name: Test the transaction wire and account validation
               run: |
-                  rustup set profile minimal
-                  cargo install cargo-binutils
-                  rustup component add llvm-tools-preview
-                  rustup component add rust-src
+                  cargo test --locked -p dev-shrincs
+                  cargo test --locked -p zk_ee --features dev-frame-vm --lib frame_context
+                  cargo test --locked -p basic_bootloader --test frame_wire --test frame_receipt
+                  cargo test --locked -p forward_system --lib frame_receipt_indices_count_original_transaction_attempts
+                  cargo test --locked -p zksync_os_api --features dev-frame-vm --test frame_contract_vm
+                  cargo test --locked -p zksync_os_api --features zksys-5757 --test frame_contract_vm --test canonical_frame_blocks --test tank_estimate_vm
+                  cargo test --locked -p zksync_os_api --features dev-frame-vm --test canonical_frame_blocks -- --nocapture
+            - name: Check the proof guest target
+              run: cargo check --locked -p basic_bootloader --no-default-features --features dev-frame-vm --target riscv32im-risc0-zkvm-elf -Zbuild-std=core,alloc,compiler_builtins,panic_abort -Zbuild-std-features=compiler-builtins-mem
+
+    canonical_frame_guest:
+        name: Private frame guest replay
+        if: github.repository == 'syscoin/zksync-os' && (github.head_ref == 'syscoin/v33-eip8141-block-entry' || github.head_ref == 'syscoin/v33-eip8141-value-transfer' || github.head_ref == 'syscoin/v33-shrincs-cached-sha256' || github.head_ref == 'codex/v33-platform-rc1-consumer')
+        needs: frame_conformance
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@v4
+            - uses: ./.github/actions/setup-toolchain
+            - name: Build the profile-specific multiblock guest
+              working-directory: zksync_os
+              run: cargo airbender build --app-name canonical_frame_private --release -- --locked --features proving,production,multiblock-batch,dev-frame-vm
+            - uses: actions/checkout@v4
+              if: github.head_ref == 'syscoin/v33-shrincs-cached-sha256'
+              with:
+                  ref: ${{ github.event.pull_request.base.sha }}
+                  path: .sha256-baseline
+            - name: Build the uncached base guest for paired cycle measurements
+              if: github.head_ref == 'syscoin/v33-shrincs-cached-sha256'
+              working-directory: .sha256-baseline
+              run: |
+                  git worktree add --detach "$RUNNER_TEMP/sha256-baseline" HEAD
+                  cd "$RUNNER_TEMP/sha256-baseline/zksync_os"
+                  cargo airbender build --app-name canonical_frame_private --release -- --locked --features proving,production,multiblock-batch,dev-frame-vm
+                  sha256sum dist/canonical_frame_private/app.bin
+                  echo "ZKOS_BASELINE_FRAME_GUEST=$PWD/dist/canonical_frame_private" >> "$GITHUB_ENV"
+            - name: Record exact private guest identities
+              working-directory: zksync_os/dist/canonical_frame_private
+              run: sha256sum app.bin app.text app.elf manifest.toml | tee SHA256SUMS
+            - name: Replay signed private transactions with the checked guest
+              env:
+                  ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_private
+              run: cargo test --release --locked -p zksync_os_api --features dev-frame-vm --test canonical_frame_blocks -- --nocapture --test-threads=1
+
+            - name: Build and replay the V3 candidate for zkSYS 5757
+              if: github.head_ref == 'codex/v33-platform-rc1-consumer'
+              env:
+                  ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
+                  ZKSYS_5757_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
+              run: |
+                  (cd zksync_os && cargo airbender build --app-name canonical_frame_5757 --release -- --locked --features proving,production,multiblock-batch,zksys-5757)
+                  cargo test --release --locked -p zksync_os_api --features zksys-5757 --test zksys_mainnet_profile --test canonical_frame_blocks -- --nocapture --test-threads=1
+
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() && hashFiles('zksync_os/dist/canonical_frame_private/SHA256SUMS') != '' }}
+              with:
+                  name: canonical-frame-private-guest
+                  path: zksync_os/dist/canonical_frame_private/
+                  if-no-files-found: error
+
+    # SYSCOIN: Bound parallel VM instances on the standard hosted CPU runner.
+    tests:
+        name: tests
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
+            RUST_TEST_THREADS: '1'
+        steps:
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+            - uses: ./.github/actions/setup-toolchain
+              with:
+                  release-token: ${{ secrets.RELEASE_TOKEN }}
             - name: Compile for RISC-V
               working-directory: ./zksync_os
               run: |
-                  rustup target add riscv32i-unknown-none-elf
-                  cargo install cargo-binutils
-                  rustup component add llvm-tools-preview
-                  rustup component add rust-src
                   ./dump_bin.sh --type for-tests
+                  ./dump_bin.sh --type singleblock-batch
                   ./dump_bin.sh --type multiblock-batch
             - name: Compile
               run: cargo test --release --no-run
             - name: Run rust tests
-              run: cargo test --release -j 3 -- --skip verify_default_binaries
-    crypto_test:
-        name: crypto crate tests
-        runs-on: [matterlabs-ci-runner]
+              run: cargo test --release
+    test_revm_consistency:
+        name: revm consistency checker tests
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
+            RUST_TEST_THREADS: '1'
         steps:
-            - uses: actions/checkout@v3
-            - uses: actions-rust-lang/setup-rust-toolchain@v1
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+            - uses: ./.github/actions/setup-toolchain
               with:
-                  rustflags: ""
-            - name: Setup
+                  release-token: ${{ secrets.RELEASE_TOKEN }}
+            - name: Compile for RISC-V
+              working-directory: ./zksync_os
               run: |
-                  rustup set profile minimal
-            - name: Run crypto tests 50 times with overflow checks
-              run: |
-                  for i in {1..50}; do
-                    RUSTFLAGS="-C overflow-checks=on -C debug-assertions=on" cargo test -p crypto --quiet || exit 1
-                  done
+                  ./dump_bin.sh --type for-tests
+                  ./dump_bin.sh --type singleblock-batch
+                  ./dump_bin.sh --type multiblock-batch
+            - name: Compile
+              run: cargo test --release --no-run
+            - name: Run rust tests
+              run: ZKSYNC_REVM_CONSISTENCY_CHECK=true ZKSYNC_RISC_V_RUN=false cargo test --release
     evm_state_tests:
         name: EF EVM state tests
-        runs-on: [matterlabs-ci-runner-high-performance]
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
+            RAYON_NUM_THREADS: '2'
         steps:
             - uses: actions/checkout@v4
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   rustflags: ""
+            - name: Configure private repo auth
+              uses: ./.github/actions/private-git-auth
+              with:
+                  token: ${{ secrets.RELEASE_TOKEN }}
             - name: Setup
               run: |
                   rustup toolchain install
                   rustup set profile minimal
-                  cargo install cargo-binutils
+                  cargo install cargo-binutils --locked
             - name: Download ethereum execution spec tests fixtures
               working-directory: ./tests/evm_tester
               run: |
@@ -81,80 +168,67 @@ jobs:
 
     verify_binary:
         name: Verify binary
-        runs-on: [matterlabs-ci-runner]
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
         steps:
-            - uses: actions/checkout@v3
-            - uses: actions-rust-lang/setup-rust-toolchain@v1
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+            - uses: ./.github/actions/setup-toolchain
               with:
-                  rustflags: ""
-            - name: Setup
-              working-directory: ./zksync_os
-              run: |
-                  rustup set profile minimal
-                  rustup target add riscv32i-unknown-none-elf
-                  cargo install cargo-binutils
-                  rustup component add llvm-tools-preview
-                  rustup component add rust-src
+                  release-token: ${{ secrets.RELEASE_TOKEN }}
             - name: Compile for RISC-V
               working-directory: ./zksync_os
               run: |
                   ./dump_bin.sh --type singleblock-batch
                   ./dump_bin.sh --type multiblock-batch
             - name: Run binary checker
-              run: cargo test -p binary_checker -- --nocapture
+              # SYSCOIN: Exercise the delegation controls alongside both built guests.
+              run: cargo test --locked -p binary_checker -- --nocapture --include-ignored
 
     e2e_prove:
         name: e2e_prove
-        runs-on: [matterlabs-ci-runner-highmem]
+        runs-on: [matterlabs-ci-runner-c3d]
         steps:
-            - uses: actions/checkout@v3
-            - uses: actions-rust-lang/setup-rust-toolchain@v1
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+            - uses: ./.github/actions/setup-toolchain
               with:
-                  rustflags: ""
-            - name: Setup
-              run: |
-                  rustup set profile minimal
+                  release-token: ${{ secrets.RELEASE_TOKEN }}
             - name: Compile for RISC-V
               working-directory: ./zksync_os
               run: |
-                  rustup target add riscv32i-unknown-none-elf
-                  cargo install cargo-binutils
-                  rustup component add llvm-tools-preview
-                  rustup component add rust-src
                   ./dump_bin.sh --type for-tests
             - name: Run proving test
               # Runs with e2e_proving feature
               run: cargo test --release -p transactions --features e2e_proving run_base_system -- --nocapture
 
-    blake_tests:
-        name: blake_tests
+    eth_stf_run:
+        name: eth_stf_run
+        # Disabled: the eth-stf `eth-run` fixture (block 23846054) is a pre-Fusaka
+        # (Prague) mainnet block, but the STF is now unconditionally Fusaka, so
+        # replaying it diverges (e.g. EIP-7883 modexp repricing -> receipts root
+        # mismatch). Re-enable once an Osaka mainnet `eth-run` fixture (block.json
+        # + debug_executionWitness witness.json) is available; the eth-stf binary
+        # will then also need `fusaka-bpo-2` for the post-BPO blob schedule.
+        if: false
         runs-on: [matterlabs-ci-runner-highmem]
         steps:
-            - uses: actions/checkout@v3
-            - uses: actions-rust-lang/setup-rust-toolchain@v1
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+            - uses: ./.github/actions/setup-toolchain
               with:
-                  rustflags: ""
-            - name: Setup
-              run: |
-                  rustup set profile minimal
-                  rustup target add riscv32i-unknown-none-elf
-                  cargo install cargo-binutils
-                  rustup component add llvm-tools-preview
-                  rustup component add rust-src
+                  release-token: ${{ secrets.RELEASE_TOKEN }}
             - name: Compile for RISC-V
-              working-directory: ./crypto/src/blake2s/test_program
-              run: ./dump_bin.sh --type for-tests
-            - name: Run proving test
-              working-directory: ./crypto/src/blake2s
+              working-directory: ./zksync_os
               run: |
-                  cargo test --release run_naive_test
-                  cargo test --release run_extended_delegation_test
+                  ./dump_bin.sh --type eth-stf
+            - name: Run ethereum block
+              working-directory: ./tests/instances/eth_runner
+              run: cargo run --release --features rig/eth_stf -- eth-run --block-dir 23846054
 
     formatting:
         name: cargo fmt
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   components: rustfmt
@@ -165,13 +239,64 @@ jobs:
         name: Clippy Lint Check
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   components: clippy
+            - name: Configure private repo auth
+              uses: ./.github/actions/private-git-auth
+              with:
+                  token: ${{ secrets.RELEASE_TOKEN }}
             - name: Run Clippy
               run: |
-                  cargo clippy --all -- -D warnings
+                  cargo clippy --workspace -- -D warnings
+
+    clippy_zksync_os:
+        name: Clippy Lint Check (zksync_os)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+            - uses: actions-rust-lang/setup-rust-toolchain@v1
+              with:
+                  components: clippy
+                  rustflags: ""
+            - name: Configure private repo auth
+              uses: ./.github/actions/private-git-auth
+              with:
+                  token: ${{ secrets.RELEASE_TOKEN }}
+            - name: Run Clippy
+              working-directory: ./zksync_os
+              run: |
+                  cargo clippy --features proving -- -D warnings
+
+    miri:
+        # Runs the `history_map` and `ptr_arena` unit tests under Miri to guard
+        # the storage cache's raw-pointer/arena code against aliasing-provenance
+        # UB. Scoped to these modules because they are the ones verified
+        # Miri-clean; widen the filters as other modules are made clean. The
+        # two filters are passed after `--` so libtest ORs them (before `--`
+        # only the first would apply). Pure unit tests — no RISC-V binary
+        # needed, so this runs on a lightweight runner.
+        name: Miri (history_map aliasing/UB)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions-rust-lang/setup-rust-toolchain@v1
+              with:
+                  # Channel comes from rust-toolchain.toml (pinned nightly);
+                  # `miri` needs `rust-src` to build a checked std.
+                  components: miri, rust-src
+                  rustflags: ""
+            - name: Configure private repo auth
+              uses: ./.github/actions/private-git-auth
+              with:
+                  token: ${{ secrets.RELEASE_TOKEN }}
+            - name: Miri (Stacked Borrows)
+              run: cargo miri test -p zk_ee -- history_map ptr_arena
+            - name: Miri (Tree Borrows)
+              env:
+                  MIRIFLAGS: "-Zmiri-tree-borrows"
+              run: cargo miri test -p zk_ee -- history_map ptr_arena
 
     typos:
         name: typos check
@@ -184,35 +309,52 @@ jobs:
 
     run_fuzzer_regressions:
         name: Run fuzzer regressions
-        runs-on: [matterlabs-ci-runner]
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
         steps:
-            - uses: actions/checkout@v3
-            - uses: actions/setup-node@v3
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+            - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
               with:
-                  node-version: "20"
+                  node-version: "24.24.0"
+            - uses: ./.github/actions/setup-toolchain
+              with:
+                  release-token: ${{ secrets.RELEASE_TOKEN }}
+            - name: Install cargo-fuzz
+              run: cargo install cargo-fuzz --locked
+            - name: Run regression tests
+              working-directory: ./tests/fuzzer
+              run: ./fuzz.sh regression
+
+    check_lockfile:
+        name: Check RISC-V binary lockfile freshness
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
             - uses: actions-rust-lang/setup-rust-toolchain@v1
               with:
                   rustflags: ""
-            - name: Compile for RISC-V
-              working-directory: ./zksync_os
+            - name: Configure private repo auth
+              uses: ./.github/actions/private-git-auth
+              with:
+                  token: ${{ secrets.RELEASE_TOKEN }}
+            - name: Verify zksync_os/Cargo.lock is up to date
               run: |
-                  rustup target add riscv32i-unknown-none-elf
-                  cargo install cargo-binutils
-                  rustup component add llvm-tools-preview
-                  rustup component add rust-src
-                  ./dump_bin.sh --type for-tests
-            - name: Run regression tests
-              working-directory: ./tests/fuzzer
-              run: |
-                  ./fuzz.sh install
-                  ./fuzz.sh regression
+                  if ! cargo metadata --locked --manifest-path zksync_os/Cargo.toml --format-version 1 > /dev/null 2>&1; then
+                    echo "::error::zksync_os/Cargo.lock is stale. Merge the base branch and run: cargo generate-lockfile --manifest-path zksync_os/Cargo.toml"
+                    exit 1
+                  fi
 
     check_app_bin:
         name: Check that binaries can be built
-        runs-on: [matterlabs-ci-runner]
+        needs: check_lockfile
+        runs-on: ubuntu-24.04
+        env:
+            CARGO_BUILD_JOBS: '2'
         steps:
             - uses: actions/checkout@v4
-
+            - uses: ./.github/actions/setup-toolchain
+              with:
+                  release-token: ${{ secrets.RELEASE_TOKEN }}
             - name: Build fresh app bin
-              run: |
-                  zksync_os/reproduce/reproduce.sh
+              run: zksync_os/reproduce/reproduce.sh

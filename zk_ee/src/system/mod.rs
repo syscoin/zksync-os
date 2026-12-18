@@ -1,5 +1,9 @@
+use arrayvec::ArrayVec;
+use common_structs::system_hooks::HooksStorage;
+use types_config::TryIntoLowAddress;
 use utils::num_usize_words_for_u8_capacity;
 use utils::usize_rw::AsUsizeWritable;
+use utils::UsizeAlignedByteBox;
 
 use super::*;
 pub mod base_system_functions;
@@ -7,12 +11,15 @@ pub mod call_modifiers;
 pub mod constants;
 pub mod errors;
 mod execution_environment;
+#[cfg(feature = "dev-frame-vm")]
+pub mod frame_context;
 mod io;
 pub mod logger;
 pub mod metadata;
 pub mod resources;
 mod result_keeper;
 pub mod tracer;
+pub mod validator;
 
 pub use self::base_system_functions::*;
 pub use self::call_modifiers::*;
@@ -43,14 +50,16 @@ use self::{
     errors::{internal::InternalError, system::SystemError},
     logger::Logger,
     metadata::basic_metadata::{
-        BasicBlockMetadata, BasicMetadata, BasicTransactionMetadata, ZkSpecificPricingMetadata,
+        BasicBlockMetadata, BasicMetadata, BasicTransactionMetadata, ChainConfigMetadata,
+        ZkSpecificMetadata,
     },
-    metadata::zk_metadata::ZkMetadata,
+    metadata::chain_config::ChainConfig,
 };
 
 use crate::oracle::query_ids::TX_DATA_WORDS_QUERY_ID;
 use crate::utils::Bytes32;
 use crate::{
+    common_structs::da_commitment_scheme::PubdataContent,
     execution_environment_type::ExecutionEnvironmentType,
     oracle::IOOracle,
     types_config::{EthereumIOTypesConfig, SystemIOTypesConfig},
@@ -70,17 +79,26 @@ pub trait SystemTypes {
     type IOTypes: SystemIOTypesConfig;
     type Resources: Resources + Default;
     type Allocator: Allocator + Clone + Default;
-    type Metadata: BasicMetadata<Self::IOTypes>;
+    type Metadata: BasicMetadata<Self::IOTypes> + ChainConfigMetadata;
 }
+
 pub trait EthereumLikeTypes: SystemTypes<IOTypes = EthereumIOTypesConfig> {}
 
 pub struct System<S: SystemTypes> {
+    #[cfg(feature = "dev-frame-vm")]
+    pub frame_transaction:
+        Option<alloc::boxed::Box<frame_context::FrameContext<S::Allocator>, S::Allocator>>,
+    /// Only bound by the non-persisting gas-estimate fixture entry point.
+    #[cfg(feature = "dev-frame-vm")]
+    pub simulation_fee_tank: Option<frame_context::fee_tank::FrameFeeTank>,
     pub io: S::IO,
     pub metadata: S::Metadata,
     allocator: S::Allocator,
 }
 
 pub struct SystemFrameSnapshot<S: SystemTypes> {
+    #[cfg(feature = "dev-frame-vm")]
+    frame_authority: Option<(frame_context::FrameAuthority, usize)>,
     io: <S::IO as IOSubsystem>::StateSnapshot,
 }
 
@@ -136,7 +154,7 @@ impl<S: SystemTypes> System<S> {
     }
 
     pub fn get_chain_id(&self) -> u64 {
-        self.metadata.chain_id()
+        self.metadata.chain_config().chain_id()
     }
 
     pub fn get_coinbase(&self) -> <<S as SystemTypes>::IOTypes as SystemIOTypesConfig>::Address {
@@ -147,8 +165,27 @@ impl<S: SystemTypes> System<S> {
         self.metadata.eip1559_basefee()
     }
 
+    pub fn get_blob_base_fee_per_gas(&self) -> ruint::aliases::U256 {
+        self.metadata.blob_base_fee_per_gas()
+    }
+
+    pub fn get_blob_gas_limit(&self) -> u64 {
+        self.metadata.blobs_gas_limit()
+    }
+
     pub fn get_gas_limit(&self) -> u64 {
         self.metadata.block_gas_limit()
+    }
+
+    pub fn get_chain_config(&self) -> ChainConfig {
+        self.metadata.chain_config()
+    }
+
+    pub fn get_individual_tx_gas_limit(&self) -> u64 {
+        core::cmp::min(
+            self.metadata.block_gas_limit(),
+            self.metadata.max_tx_gas_limit(),
+        )
     }
 
     pub fn get_gas_price(&self) -> ruint::aliases::U256 {
@@ -159,6 +196,10 @@ impl<S: SystemTypes> System<S> {
         self.metadata.block_timestamp()
     }
 
+    pub fn get_blob_hash(&self, idx: usize) -> Option<Bytes32> {
+        self.metadata.get_blob_hash(idx)
+    }
+
     pub fn set_tx_context(
         &mut self,
         tx_level_metadata: <S::Metadata as BasicMetadata<S::IOTypes>>::TransactionMetadata,
@@ -167,13 +208,47 @@ impl<S: SystemTypes> System<S> {
     }
 
     pub fn net_pubdata_used(&self) -> Result<u64, InternalError> {
-        self.io.net_pubdata_used()
+        // The pubdata content decides what is committed, and therefore what is charged: `FullPubdata` commits the
+        // whole pubdata; `LogsOnly` commits only the mandatory L2->L1 log records (see `write_pubdata`
+        // and `PubdataContent`), so state diffs and message payloads are not charged.
+        match self.metadata.chain_config().pubdata_content() {
+            PubdataContent::FullPubdata => self.io.net_pubdata_used(),
+            PubdataContent::LogsOnly => self.io.net_committed_log_records_pubdata_used(),
+        }
+    }
+
+    /// Emit an event, potentially capturing some using an event hook.
+    pub fn emit_event(
+        &mut self,
+        hooks: &mut HooksStorage<S, S::Allocator>,
+        ee_type: ExecutionEnvironmentType,
+        resources: &mut S::Resources,
+        address: &<S::IOTypes as SystemIOTypesConfig>::Address,
+        topics: &ArrayVec<<S::IOTypes as SystemIOTypesConfig>::EventKey, MAX_EVENT_TOPICS>,
+        data: &[u8],
+    ) -> Result<(), SystemError> {
+        // First, emit the event using io subsystem
+        self.io
+            .emit_event(ee_type, resources, address, topics, data)?;
+
+        // If successful, intercept event hook, if any
+        if let Some(address_low) = address.try_into_low() {
+            let _ = hooks.try_intercept_event(
+                address_low,
+                topics,
+                data,
+                ee_type as u8,
+                self,
+                resources,
+            )?;
+        }
+        Ok(())
     }
 }
 
 impl<S: SystemTypes> System<S>
 where
-    S::Metadata: ZkSpecificPricingMetadata,
+    S::Metadata: ZkSpecificMetadata,
 {
     pub fn get_native_price(&self) -> ruint::aliases::U256 {
         self.metadata.native_price()
@@ -200,7 +275,14 @@ where
         let _ = logger.write_fmt(format_args!("Start global frame\n"));
         let io = self.io.start_io_frame()?;
 
-        Ok(SystemFrameSnapshot { io })
+        Ok(SystemFrameSnapshot {
+            io,
+            #[cfg(feature = "dev-frame-vm")]
+            frame_authority: self
+                .frame_transaction
+                .as_ref()
+                .map(|ctx| (ctx.authority, ctx.storage.snapshot())),
+        })
     }
 
     /// Finishes a global frame, reverts I/O writes in case of revert.
@@ -218,6 +300,14 @@ where
 
         // revert IO if needed, and copy memory
         self.io.finish_io_frame(rollback_handle.map(|x| &x.io))?;
+        #[cfg(feature = "dev-frame-vm")]
+        if let (Some(ctx), Some((authority, storage))) = (
+            self.frame_transaction.as_mut(),
+            rollback_handle.and_then(|h| h.frame_authority),
+        ) {
+            ctx.authority = authority;
+            ctx.storage.rollback(storage);
+        }
 
         Ok(())
     }
@@ -234,6 +324,10 @@ where
         let io = S::IO::init_from_oracle(oracle)?;
 
         let system = Self {
+            #[cfg(feature = "dev-frame-vm")]
+            frame_transaction: None,
+            #[cfg(feature = "dev-frame-vm")]
+            simulation_fee_tank: None,
             io,
             metadata,
             allocator: S::Allocator::default(),
@@ -251,12 +345,9 @@ where
         &mut self,
         buffer_constructor: impl FnOnce(usize) -> B,
     ) -> Option<Result<(usize, B), NextTxSubsystemError>> {
-        use crate::utils::usize_rw::{SafeUsizeWritable, UsizeWriteable};
+        use crate::utils::usize_rw::{SafeUsizeWritable, UsizeWritable};
         let next_tx_len_bytes = match self.io.oracle().try_begin_next_tx() {
-            Ok(maybe_next_len) => match maybe_next_len {
-                None => return None,
-                Some(size) => size.get() as usize,
-            },
+            Ok(maybe_next_len) => maybe_next_len?.get() as usize,
             Err(e) => return Some(Err(e.into())),
         };
 
@@ -292,6 +383,22 @@ where
                 crate::system::NextTxInterfaceError::TxWriteIteratorTooBig
             )));
         }
+        // We preallocate uninitialized memory; if oracle returns too few words for the declared
+        // tx byte length, exposing buffer.as_slice() would touch uninitialized bytes.
+        let tx_iterator_num_bytes =
+            match tx_iterator.len().checked_mul(core::mem::size_of::<usize>()) {
+                Some(num_bytes) => num_bytes,
+                None => {
+                    return Some(Err(interface_error!(
+                        crate::system::NextTxInterfaceError::TxWriteIteratorTooSmall
+                    )))
+                }
+            };
+        if tx_iterator_num_bytes < next_tx_len_bytes {
+            return Some(Err(interface_error!(
+                crate::system::NextTxInterfaceError::TxWriteIteratorTooSmall
+            )));
+        }
         for word in tx_iterator {
             unsafe {
                 as_writable.write_usize(word);
@@ -302,6 +409,17 @@ where
         self.io.begin_next_tx();
 
         Some(Ok((next_tx_len_bytes, buffer)))
+    }
+
+    pub fn get_bytes_from_query(
+        &mut self,
+        length_query_id: u32, // must return number of bytes
+        body_query_id: u32,   // must return
+    ) -> Result<Option<UsizeAlignedByteBox<S::Allocator>>, InternalError> {
+        let allocator = self.get_allocator();
+        self.io
+            .oracle()
+            .get_bytes_from_query(length_query_id, body_query_id, &(), allocator)
     }
 
     pub fn deploy_bytecode(
@@ -318,6 +436,30 @@ where
         ),
         SystemError,
     > {
+        #[cfg(feature = "dev-frame-vm")]
+        if for_ee == ExecutionEnvironmentType::EVM {
+            if let Some(ctx) = self.frame_transaction.as_mut() {
+                // The interpreter already checked its code-size limit. Keep ordinary native
+                // accounting in the storage model while replacing its legacy EVM deposit price.
+                let length =
+                    u64::try_from(bytecode.len()).map_err(|_| crate::out_of_ergs_error!())?;
+                let state_gas = length
+                    .checked_mul(1_530)
+                    .ok_or_else(|| crate::out_of_ergs_error!())?;
+                let code_hash_ergs = length
+                    .div_ceil(32)
+                    .checked_mul(6 * ERGS_PER_GAS)
+                    .ok_or_else(|| crate::out_of_ergs_error!())?;
+                resources.charge(&S::Resources::from_ergs(Ergs(code_hash_ergs)))?;
+                ctx.authority.state_gas_left = ctx
+                    .authority
+                    .state_gas_left
+                    .checked_sub(state_gas)
+                    .ok_or_else(|| crate::out_of_ergs_error!())?;
+                return resources
+                    .with_infinite_ergs(|r| self.io.deploy_code(for_ee, r, at_address, bytecode));
+            }
+        }
         // IO is fully responsible to to deploy
         // and at the end we just need to remap slice
         let (bytecode, bytecode_hash, observable_bytecode_len) = self
@@ -351,36 +493,45 @@ where
     }
 }
 
-// Note: this will be modified soon with other V2 changes
-// For now, we hard-code metadata and io type config types
-impl<S: SystemTypes<Metadata = ZkMetadata>> System<S>
-where
-    S::IO: IOSubsystemExt,
-{
-    /// Finish system execution.
-    pub fn finish(
-        self,
-        block_hash: Bytes32,
-        l1_to_l2_txs_hash: Bytes32,
-        upgrade_tx_hash: Bytes32,
-        result_keeper: &mut impl IOResultKeeper<S::IOTypes>,
-    ) -> <S::IO as IOSubsystemExt>::FinalData {
-        let logger = self.get_logger();
-        self.io.finish(
-            self.metadata.block_level,
-            block_hash,
-            l1_to_l2_txs_hash,
-            upgrade_tx_hash,
-            result_keeper,
-            logger,
-        )
-    }
-}
-
 define_subsystem!(NextTx,
   interface NextTxInterfaceError {
     TxLengthTooLarge,
     DestinationBufferInsufficient,
     TxWriteIteratorTooBig,
+    TxWriteIteratorTooSmall,
   }
 );
+
+/// Logging macros for the system.
+/// Logging is enabled on non-riscv32 targets, and also on riscv32 when the `global-alloc` feature
+/// is active (debug proving mode). In production proving mode (riscv32 without `global-alloc`),
+/// the global allocator is not present, so any heap allocation (e.g. via `alloc::format!`) would
+/// panic; logging is therefore compiled to a no-op to prevent accidental allocations and ensure
+/// correct behaviour in the proving environment.
+#[cfg(any(not(target_arch = "riscv32"), feature = "global-alloc"))]
+#[macro_export]
+macro_rules! logger_log {
+    ($logger:expr, $($arg:tt)*) => {{
+        let _ = ($logger).write_fmt(format_args!($($arg)*));
+    }};
+}
+
+// No-op in production proving mode (riscv32 without `global-alloc`).
+// Format-argument expressions (including heap-allocating ones such as `alloc::format!()` or
+// `.to_string()`) are never evaluated in this configuration, so they do not trigger any
+// allocation.  This property only holds for the no-op variant; on other targets or with
+// `global-alloc` the macro is active and format expressions are evaluated normally.
+#[cfg(all(target_arch = "riscv32", not(feature = "global-alloc")))]
+#[macro_export]
+macro_rules! logger_log {
+    ($logger:expr, $($arg:tt)*) => {{
+        // intentionally empty
+    }};
+}
+
+#[macro_export]
+macro_rules! system_log {
+    ($system:expr, $($arg:tt)*) => {{
+        $crate::logger_log!(($system).get_logger(), $($arg)*);
+    }};
+}
