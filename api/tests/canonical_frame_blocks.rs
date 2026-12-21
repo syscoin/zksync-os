@@ -95,10 +95,25 @@ fn four_5757_spends_match_eels_after_resigning_the_chain_domain() {
     check_on_dedicated_stack(include_str!("fixtures/eels-pali-5757-value-blocks.json"));
 }
 
+// SYSCOIN: Server's reference wallet pays the current account costs.
+// Keep the earlier wallet and its witness export independent.
+#[cfg(feature = "zksys-5757")]
+#[test]
+fn four_5757_spends_match_server_wallet_export() {
+    check_on_dedicated_stack_with_export(
+        include_str!("fixtures/eels-pali-5757-server.json"),
+        "ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY",
+    );
+}
+
 fn check_on_dedicated_stack(reference: &'static str) {
+    check_on_dedicated_stack_with_export(reference, "ZKSYS_TEST_WITNESS_DIRECTORY");
+}
+
+fn check_on_dedicated_stack_with_export(reference: &'static str, export_env: &'static str) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
-        .spawn(move || run(reference))
+        .spawn(move || run(reference, std::env::var_os(export_env)))
         .unwrap()
         .join()
         .unwrap();
@@ -363,7 +378,9 @@ fn initial_state(reference: &Value) -> (InMemoryTree<false>, InMemoryPreimageSou
     (tree, pre)
 }
 
-fn run(reference: &str) {
+fn run(reference: &str, witness_dir: Option<std::ffi::OsString>) {
+    #[cfg(not(feature = "zksys-5757"))]
+    let _ = witness_dir;
     let reference: Value = serde_json::from_str(reference).unwrap();
     let chain = reference["chainId"].as_u64().unwrap();
     let (mut tree, mut pre) = initial_state(&reference);
@@ -646,7 +663,7 @@ fn run(reference: &str) {
         if let Some(state) = state_after {
             assert_eq!(batch.batch_public_input.state_after, state);
         }
-        if let Some(dir) = std::env::var_os("ZKSYS_TEST_WITNESS_DIRECTORY") {
+        if let Some(dir) = witness_dir {
             let dir = std::path::PathBuf::from(dir);
             let bytes: Vec<_> = batch
                 .prover_input

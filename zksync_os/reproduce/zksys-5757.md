@@ -39,6 +39,25 @@ Match all three artifact hashes. CI also compares the manifest from two builds
 of the same commit. The manifest records checkout provenance, so its digest
 can change when only the documentation changes.
 
+## Replay both wallet exports
+
+The 5757 tests keep the original value-block vector and replay the separate
+`eels-pali-5757-server.json` fixture from [Server run 50598159261](https://github.com/syscoin/zksync-os-server/actions/runs/50598159261)
+(`native-frame-5757-fixture`, Server `6b98e408`, Pali `38922dc8`). The latter
+uses 448290, 406785, 406791 and 418816 gas for the four spends. Check the
+unpacked JSON before replay.
+
+```sh
+echo '2a0da0d50310c037950126491bb68cc523fb745d63b2ec04bf8e7cf106c056c8  api/tests/fixtures/eels-pali-5757-server.json' | sha256sum --check
+```
+
+Set `ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY` to a separate output directory
+to export this batch. Its public input is
+`cb0bbb8bf0328969db1eaa9ee9ca645aefc82a1f03347bfb615e7c90f6f25d3f`.
+`ZKSYS_TEST_WITNESS_DIRECTORY` still selects the original
+vector. Guest replay checks execution. Native proof generation and finalized
+settlement require separate evidence.
+
 ## Recompute the native parameters
 
 In a clean syscoin/zksync-airbender checkout at `worker.revision`, keep

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - '**/*.rs'
+      - 'api/tests/fixtures/eels-pali-5757-*.json'
       - '**/Cargo.toml'
       - '**/Cargo.lock'
       - '**/.cargo/config.toml'
@@ -36,6 +37,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-toolchain
+      - name: Check the 5757 Server wallet reference before replay
+        run: |
+          echo "2a0da0d50310c037950126491bb68cc523fb745d63b2ec04bf8e7cf106c056c8  api/tests/fixtures/eels-pali-5757-server.json" | sha256sum --check
       - name: Build candidate in the pinned Linux layout
         run: python3 zksync_os/reproduce/private_frame_guest.py --deployment 5757 "$GITHUB_WORKSPACE"
       - name: Check the guest against the native settlement pins
@@ -60,7 +64,12 @@ jobs:
         env:
           ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
           ZKSYS_5757_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
-        run: cargo test --release --locked -p zksync_os_api --features zksys-5757 --test zksys_mainnet_profile --test canonical_frame_blocks -- --nocapture --test-threads=1
+          ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY: ${{ runner.temp }}/server-wallet
+        run: |
+          mkdir "$ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY"
+          cargo test --release --locked -p zksync_os_api --features zksys-5757 --test zksys_mainnet_profile --test canonical_frame_blocks -- --nocapture --test-threads=1
+          cd "$ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY"
+          echo '0b05ce926bd6792838f506d39540f43f0daae92c898d8545051ab4b571c9112c  public-input.bin' | sha256sum --check
   compare:
     needs: build
     runs-on: ubuntu-26.04
