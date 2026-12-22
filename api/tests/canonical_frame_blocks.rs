@@ -22,6 +22,8 @@ use zk_ee::{
     },
     utils::Bytes32,
 };
+#[cfg(feature = "zksys-5757")]
+use zksync_os_api::frame_receipt::FrameFeeAsset;
 use zksync_os_api::helpers::set_properties_code;
 use zksync_os_interface::traits::{EncodedTx, TxListSource};
 
@@ -95,8 +97,8 @@ fn four_5757_spends_match_eels_after_resigning_the_chain_domain() {
     check_on_dedicated_stack(include_str!("fixtures/eels-pali-5757-value-blocks.json"));
 }
 
-// SYSCOIN: Server's reference wallet pays the current account costs.
-// Keep the earlier wallet and its witness export independent.
+// The previous Server export has its own statement. An account update changes
+// the CREATE2 sender and initial tree even with the same transfer amounts.
 #[cfg(feature = "zksys-5757")]
 #[test]
 fn four_5757_spends_match_server_wallet_export() {
@@ -106,14 +108,27 @@ fn four_5757_spends_match_server_wallet_export() {
     );
 }
 
+#[cfg(feature = "zksys-5757")]
+#[test]
+fn four_5757_spends_match_server_wallet_v1_export() {
+    check_on_dedicated_stack_with_export(
+        include_str!("fixtures/eels-pali-5757-server-v1.json"),
+        "ZKSYS_SERVER_WALLET_V1_WITNESS_DIRECTORY",
+    );
+}
+
 fn check_on_dedicated_stack(reference: &'static str) {
     check_on_dedicated_stack_with_export(reference, "ZKSYS_TEST_WITNESS_DIRECTORY");
 }
 
 fn check_on_dedicated_stack_with_export(reference: &'static str, export_env: &'static str) {
+    on_wallet_stack(move || run(reference, std::env::var_os(export_env)));
+}
+
+fn on_wallet_stack(test: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
-        .spawn(move || run(reference, std::env::var_os(export_env)))
+        .spawn(test)
         .unwrap()
         .join()
         .unwrap();
@@ -122,51 +137,180 @@ fn check_on_dedicated_stack_with_export(reference: &'static str, export_env: &'s
 #[cfg(feature = "zksys-5757")]
 #[test]
 fn prepaid_pali_payments_require_the_deployed_tank() {
-    std::thread::Builder::new()
-        .stack_size(32 << 20)
-        .spawn(check_prepaid_pair)
-        .unwrap()
-        .join()
-        .unwrap();
+    on_wallet_stack(|| {
+        check_prepaid_pair(
+            include_str!("fixtures/pali-5757-prepaid.hex"),
+            include_str!("fixtures/eels-pali-5757-value-blocks.json"),
+            [10_100, 10_100],
+            None,
+        )
+    });
 }
 
 #[cfg(feature = "zksys-5757")]
-fn check_prepaid_pair() {
+#[test]
+fn prepaid_v1_payments_cover_first_use_and_deployed_compact_limits() {
+    // The current deployment has a different implementation and a higher
+    // compact budget on a deployed account without an approval key.
+    on_wallet_stack(|| {
+        check_prepaid_pair(
+            include_str!("fixtures/pali-5757-prepaid-v1.hex"),
+            include_str!("fixtures/eels-pali-5757-server-v1.json"),
+            [10_100, 30_100],
+            std::env::var_os("ZKSYS_PREPAID_V1_WITNESS_DIRECTORY"),
+        )
+    });
+}
+
+#[cfg(feature = "zksys-5757")]
+fn compact_payments(raw_payments: &str, proof_limits: [u64; 2]) -> Vec<Vec<u8>> {
+    let pair: Vec<_> = raw_payments
+        .lines()
+        .map(|line| hex::decode(line).unwrap())
+        .collect();
+    assert_eq!(pair.len(), proof_limits.len());
+    for (raw, expected) in pair.iter().zip(proof_limits) {
+        let tx = FrameTransaction::decode(raw).unwrap();
+        let proof = tx.frames().next().unwrap();
+        assert_eq!(proof.proof().unwrap().1.len(), 48 + 548);
+        assert_eq!(proof.execution_limit, expected);
+    }
+    pair
+}
+
+#[cfg(feature = "zksys-5757")]
+fn compact_context() -> BlockContext {
+    BlockContext {
+        eip1559_basefee: U256::from(1000),
+        // Match the sequencer default of 100 native units per gas.
+        native_price: U256::from(10),
+        pubdata_price: U256::from(10),
+        blob_fee: U256::ONE,
+        coinbase: B160::from_be_bytes([0x53; 20]),
+        ..BlockContext::new_for_test()
+    }
+}
+
+#[cfg(feature = "zksys-5757")]
+fn payment_source(pair: &[Vec<u8>]) -> TxListSource {
+    TxListSource {
+        transactions: pair
+            .iter()
+            .map(|raw| {
+                let tx = FrameTransaction::decode(raw).unwrap();
+                EncodedTx::Rlp(raw.clone(), Address::from(*tx.header().sender))
+            })
+            .collect(),
+    }
+}
+
+#[cfg(feature = "zksys-5757")]
+#[test]
+fn ordinary_v1_payments_cover_first_use_and_deployed_compact_limits() {
+    on_wallet_stack(check_ordinary_pair);
+}
+
+#[cfg(feature = "zksys-5757")]
+fn check_ordinary_pair() {
+    let pair = compact_payments(
+        include_str!("fixtures/pali-5757-ordinary-v1.hex"),
+        [10_100, 30_100],
+    );
+    let sender = "0xe1ce97b068fa2f61faa18d101a5bf46bac63f429";
+    let recipient = "0xaaaa000000000000000000000000000000000070";
+    // The ordinary payment starts with an undeployed sender and no tank.
+    let server: Value =
+        serde_json::from_str(include_str!("fixtures/eels-pali-5757-server-v1.json")).unwrap();
+    let factory = "0x4e59b44847b379578588920ca78fbf26c0b4956c";
+    let implementation = "0x71e9258f6075db445bb4efef14c1336610e0d0c3";
+    let balance = "0x1bc44b5da31d7000";
+    let reference = serde_json::json!({
+        "chainId": server["chainId"],
+        "alloc": {
+            (factory): server["alloc"][factory],
+            (implementation): server["alloc"][implementation],
+            (sender): {"nonce":"0x0", "balance":balance, "code":"0x", "storage":{}},
+        }
+    });
+    let (tree, pre) = initial_state(&reference);
+    let ctx = compact_context();
+    let config = ChainConfig::new(profile::ZKSYS_CHAIN_ID, false, 1 << 24).unwrap();
+    let (out, receipts) = run_block_with_frame_receipts(
+        config,
+        ctx,
+        tree.clone(),
+        pre.clone(),
+        payment_source(&pair),
+        NoFriProofSidecar,
+        None,
+        NoopTxCallback,
+        &mut NopTracer::default(),
+        &mut NopTxValidator,
+    )
+    .unwrap();
+    assert_eq!(receipts.len(), 2);
+    let (forward, base, tips) = check_compact_result(
+        (tree, pre),
+        ctx,
+        &pair,
+        &out,
+        FrameFeeAsset::NativeSys,
+        std::env::var_os("ZKSYS_ORDINARY_V1_WITNESS_DIRECTORY"),
+    );
+    let account = |addr| {
+        AccountProperties::decode(
+            forward.preimage_source.inner[&forward.tree.cold_storage[&key(&addr)]]
+                .as_slice()
+                .try_into()
+                .unwrap(),
+        )
+    };
+    let sender = B160::from_be_bytes(fixed::<20>(sender));
+    let paid = U256::from(12_345 + 321);
+    assert_eq!(tips, U256::ZERO);
+    assert_eq!(account(sender).nonce, 3);
+    assert_eq!(account(sender).balance, number(balance) - paid - base);
+    assert_eq!(
+        account(B160::from_be_bytes(fixed::<20>(recipient))).balance,
+        paid
+    );
+    assert_eq!(
+        forward.tree.cold_storage[&derive_flat_storage_key(&sender, &Bytes32::ZERO)],
+        Bytes32::from_array(fixed(
+            "4122c91a195631eafff1474d3bf133550beba19aae007ba8b513a5e6c621b706"
+        )),
+    );
+}
+
+#[cfg(feature = "zksys-5757")]
+fn check_prepaid_pair(
+    raw_payments: &str,
+    allocation: &str,
+    proof_limits: [u64; 2],
+    witness_dir: Option<std::ffi::OsString>,
+) {
     use alloy::{
         consensus::{SignableTransaction, TxEip1559, TxEnvelope},
         primitives::{keccak256, Signature, TxKind},
     };
     use forward_system::run::simulate_tx;
-    use zksync_os_api::{frame_receipt::FrameFeeAsset, helpers::encode_envelope_2718};
+    use zksync_os_api::helpers::encode_envelope_2718;
     use zksync_os_interface::types::ExecutionResult;
-    let pair: Vec<_> = include_str!("fixtures/pali-5757-prepaid.hex")
-        .lines()
-        .map(|line| hex::decode(line).unwrap())
-        .collect();
+    let pair = compact_payments(raw_payments, proof_limits);
     let tx = FrameTransaction::decode(&pair[0]).unwrap();
     let sender = *tx.header().sender;
     let from = Address::from(sender);
     let app = tx.frames().last().unwrap();
     let token = *app.target.unwrap();
     let tank = B160::from_be_bytes(profile::ZKSYS_GAS_TANK_ADDRESS);
-    let coinbase = [0x53; 20];
     let config = ChainConfig::new(profile::ZKSYS_CHAIN_ID, false, 1 << 24).unwrap();
-    let ctx = BlockContext {
-        eip1559_basefee: U256::from(1000),
-        // Match the sequencer default of 100 native units per gas.
-        native_price: U256::from(10),
-        pubdata_price: U256::from(10),
-        blob_fee: U256::ONE,
-        coinbase: B160::from_be_bytes(coinbase),
-        ..BlockContext::new_for_test()
-    };
+    let ctx = compact_context();
     let credit = |address: [u8; 20]| {
         let mut preimage = [0; 64];
         preimage[12..32].copy_from_slice(&address);
         format!("{:#x}", keccak256(preimage))
     };
-    let mut reference: Value =
-        serde_json::from_str(include_str!("fixtures/eels-pali-5757-value-blocks.json")).unwrap();
+    let mut reference: Value = serde_json::from_str(allocation).unwrap();
     // Use the actual factory and account implementation. The APP probe adds both transfer amounts.
     reference["alloc"][hex::encode_prefixed(token)] = serde_json::json!({
         "nonce":"0x1", "balance":"0x0", "storage":{}, "code":"0x6024355f54015f5500"
@@ -223,18 +367,12 @@ fn check_prepaid_pair() {
         } else {
             assert!(estimate(0).is_err());
         }
-        let payments = || TxListSource {
-            transactions: pair
-                .iter()
-                .map(|raw| EncodedTx::Rlp(raw.clone(), from))
-                .collect(),
-        };
         let (out, receipts) = run_block_with_frame_receipts(
             config,
             ctx,
             tree.clone(),
             pre.clone(),
-            payments(),
+            payment_source(&pair),
             NoFriProofSidecar,
             None,
             NoopTxCallback,
@@ -251,25 +389,14 @@ fn check_prepaid_pair() {
             continue;
         }
         assert_eq!(receipts.len(), 2);
-        assert_eq!(out.frame_fee_payments.len(), 2);
-        let (mut base, mut tips) = (U256::ZERO, U256::ZERO);
-        for (i, hash, fee) in &out.frame_fee_payments {
-            assert!(matches!(
-                out.tx_results[*i].as_ref().unwrap().execution_result,
-                ExecutionResult::Success(_)
-            ));
-            assert_eq!(
-                hash.0,
-                FrameTransaction::decode(&pair[*i])
-                    .unwrap()
-                    .transaction_hash()
-            );
-            assert_eq!(fee.asset(), FrameFeeAsset::PrepaidZkSys { tank });
-            assert_eq!(fee.payer(), B160::from_be_bytes(sender));
-            assert_eq!(fee.reserved(), fee.base() + fee.tip() + fee.refund());
-            base += fee.base();
-            tips += fee.tip();
-        }
+        let (_, base, tips) = check_compact_result(
+            (tree, pre),
+            ctx,
+            &pair,
+            &out,
+            FrameFeeAsset::PrepaidZkSys { tank },
+            witness_dir.clone(),
+        );
         let read = |address, slot| {
             let key = derive_flat_storage_key(&address, &Bytes32::from_array(slot)).as_u8_array();
             U256::from_be_bytes(
@@ -283,49 +410,97 @@ fn check_prepaid_pair() {
         };
         let funded = U256::from(10_000_000_000u64);
         assert_eq!(read(tank, fixed(&credit(sender))), funded - base - tips);
-        assert_eq!(read(tank, fixed(&credit(coinbase))), tips);
+        assert_eq!(read(tank, fixed(&credit(ctx.coinbase.to_be_bytes()))), tips);
         assert_eq!(read(tank, U256::ONE.to_be_bytes()), funded - base);
         assert_eq!(read(B160::from_be_bytes(token), [0; 32]), U256::from(154));
-        if let Some(dist) = std::env::var_os("ZKSYS_5757_GUEST") {
-            use basic_bootloader::bootloader::block_flow::public_input::ChainStateCommitment;
-            use crypto::{blake2s::Blake2s256, MiniDigest};
-            use forward_system::run::{test_impl::InMemoryBatchState, BatchState};
-
-            let batch = replay_wallet_batch(
-                tree.clone(),
-                pre.clone(),
-                vec![(ctx, payments(), out.header.hash().0)],
-                dist,
-            );
-            // Fee observations are host metadata. Check them separately, then bind
-            // the guest statement to the balance changes made by forward execution.
-            assert_eq!(
-                batch.block_outputs[0].frame_fee_payments,
-                out.frame_fee_payments
-            );
-            let mut forward = InMemoryBatchState {
-                tree,
-                preimage_source: pre,
-            };
-            forward.apply_block_output(&out);
-            let mut history = Blake2s256::new();
-            for hash in ctx.block_hashes.0.iter().skip(1) {
-                history.update(hash.to_be_bytes::<32>());
-            }
-            history.update(out.header.hash().as_slice());
-            let expected = ChainStateCommitment {
-                state_root: *forward.tree.storage_tree.root(),
-                next_free_slot: forward.tree.storage_tree.next_free_slot,
-                block_number: ctx.block_number,
-                last_256_block_hashes_blake: history.finalize().into(),
-                last_block_timestamp: ctx.timestamp,
-            };
-            assert_eq!(
-                batch.batch_public_input.state_after,
-                Bytes32::from_array(expected.hash())
-            );
-        }
     }
+}
+
+#[cfg(feature = "zksys-5757")]
+fn check_compact_result(
+    (tree, pre): (InMemoryTree<false>, InMemoryPreimageSource),
+    ctx: BlockContext,
+    pair: &[Vec<u8>],
+    out: &forward_system::run::output::BlockOutput,
+    asset: FrameFeeAsset,
+    witness_dir: Option<std::ffi::OsString>,
+) -> (
+    forward_system::run::test_impl::InMemoryBatchState,
+    U256,
+    U256,
+) {
+    use forward_system::run::{test_impl::InMemoryBatchState, BatchState};
+    use zksync_os_interface::types::ExecutionResult;
+    let sender = *FrameTransaction::decode(&pair[0]).unwrap().header().sender;
+    assert_eq!(out.frame_fee_payments.len(), 2);
+    let (mut base, mut tips) = (U256::ZERO, U256::ZERO);
+    for (index, (i, hash, fee)) in out.frame_fee_payments.iter().enumerate() {
+        assert_eq!(*i, index);
+        assert!(matches!(
+            out.tx_results[*i].as_ref().unwrap().execution_result,
+            ExecutionResult::Success(_)
+        ));
+        let tx = FrameTransaction::decode(&pair[*i]).unwrap();
+        assert_eq!(hash.0, tx.transaction_hash());
+        let gas_used = out.tx_results[*i].as_ref().unwrap().gas_used;
+        let limits = tx.validate_static().unwrap();
+        // Neither pair has blobs or a binding tip cap. Compute each component
+        // independently of the VM's reservation and settlement helpers.
+        let tip = tx.header().max_priority_fee_per_gas;
+        let price = ctx.eip1559_basefee + tip;
+        assert_eq!(fee.reserved(), U256::from(limits.gas().max_gas) * price);
+        assert_eq!(fee.base(), U256::from(gas_used) * ctx.eip1559_basefee);
+        assert_eq!(fee.tip(), U256::from(gas_used) * tip);
+        assert_eq!(fee.asset(), asset);
+        assert_eq!(fee.payer(), B160::from_be_bytes(sender));
+        assert_eq!(fee.reserved(), fee.base() + fee.tip() + fee.refund());
+        eprintln!(
+            "5757 compact {asset:?} tx {i}: gas {gas_used}, reserved {}, base {}, tip {}, refund {}",
+            fee.reserved(), fee.base(), fee.tip(), fee.refund()
+        );
+        base += fee.base();
+        tips += fee.tip();
+    }
+    let mut forward = InMemoryBatchState {
+        tree: tree.clone(),
+        preimage_source: pre.clone(),
+    };
+    forward.apply_block_output(out);
+    if let Some(dist) = std::env::var_os("ZKSYS_5757_GUEST") {
+        use basic_bootloader::bootloader::block_flow::public_input::ChainStateCommitment;
+        use crypto::{blake2s::Blake2s256, MiniDigest};
+
+        let batch = replay_wallet_batch(
+            tree,
+            pre,
+            vec![(ctx, payment_source(pair), out.header.hash().0)],
+            dist,
+        );
+        // Fee observations are host metadata. Check them separately, then bind
+        // the guest statement to the balance changes made by forward execution.
+        assert_eq!(
+            batch.block_outputs[0].frame_fee_payments,
+            out.frame_fee_payments
+        );
+        let mut history = Blake2s256::new();
+        for hash in ctx.block_hashes.0.iter().skip(1) {
+            history.update(hash.to_be_bytes::<32>());
+        }
+        history.update(out.header.hash().as_slice());
+        let expected = ChainStateCommitment {
+            state_root: *forward.tree.storage_tree.root(),
+            next_free_slot: forward.tree.storage_tree.next_free_slot,
+            block_number: ctx.block_number,
+            last_256_block_hashes_blake: history.finalize().into(),
+            last_block_timestamp: ctx.timestamp,
+        };
+        assert_eq!(
+            batch.batch_public_input.state_after,
+            Bytes32::from_array(expected.hash())
+        );
+        export_wallet_batch(&batch, witness_dir);
+    }
+    (forward, base, tips)
 }
 
 fn initial_state(reference: &Value) -> (InMemoryTree<false>, InMemoryPreimageSource) {
@@ -663,21 +838,29 @@ fn run(reference: &str, witness_dir: Option<std::ffi::OsString>) {
         if let Some(state) = state_after {
             assert_eq!(batch.batch_public_input.state_after, state);
         }
-        if let Some(dir) = witness_dir {
-            let dir = std::path::PathBuf::from(dir);
-            let bytes: Vec<_> = batch
-                .prover_input
-                .iter()
-                .copied()
-                .flat_map(u32::to_le_bytes)
-                .collect();
-            std::fs::write(dir.join("words.le32"), bytes).unwrap();
-            std::fs::write(
-                dir.join("public-input.bin"),
-                batch.batch_public_input.hash(),
-            )
-            .unwrap();
-        }
+        export_wallet_batch(&batch, witness_dir);
+    }
+}
+
+#[cfg(feature = "zksys-5757")]
+fn export_wallet_batch(
+    batch: &forward_system::run::BatchRunOutput,
+    witness_dir: Option<std::ffi::OsString>,
+) {
+    if let Some(dir) = witness_dir {
+        let dir = std::path::PathBuf::from(dir);
+        let bytes: Vec<_> = batch
+            .prover_input
+            .iter()
+            .copied()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        std::fs::write(dir.join("words.le32"), bytes).unwrap();
+        std::fs::write(
+            dir.join("public-input.bin"),
+            batch.batch_public_input.hash(),
+        )
+        .unwrap();
     }
 }
 

@@ -39,20 +39,56 @@ Match all three artifact hashes. CI also compares the manifest from two builds
 of the same commit. The manifest records checkout provenance, so its digest
 can change when only the documentation changes.
 
-## Replay both wallet exports
+## Replay the 5757 wallet fixtures
 
-The 5757 tests keep the original value-block vector and replay the separate
-`eels-pali-5757-server.json` fixture from [Server run 50598159261](https://github.com/syscoin/zksync-os-server/actions/runs/50598159261)
-(`native-frame-5757-fixture`, Server `6b98e408`, Pali `38922dc8`). The latter
-uses 448290, 406785, 406791 and 418816 gas for the four spends. Check the
-unpacked JSON before replay.
+The v1 account fixture comes from [Server run 51167317567](https://github.com/syscoin/zksync-os-server/actions/runs/51167317567)
+at Server `282bd202` and Pali `07d51234`. The file
+`eels-pali-5757-server-v1.json` is the unmodified `5757-node-fixture.json`
+from [artifact 17594175379](https://github.com/syscoin/zksync-os-server/actions/runs/51167317567/artifacts/17594175379).
+Its first signed transaction matches the registered Server payment. The four
+blocks use 448,290, 406,826, 406,832 and 418,857 header gas. This reference
+export gives each PROOF frame a 250,100 gas limit.
+
+Two separate Pali `07d51234` pairs use the factory and account implementation
+from the same Server allocation. Each line is a raw signed type-6 transaction
+for offline tests only. The signatures are 548 bytes. The first payment deploys
+the account with a 10,100 gas proof limit. The second uses 30,100 on the
+deployed account without an approval key. Both pairs use a base fee of 1,000.
+
+`pali-5757-ordinary-v1.hex` uses the [Guardian payment limits](https://github.com/syscoin/pali-wallet/blob/07d51234c16e7a579540f88d3a2209d16563c3f4/source/wallet/guardianSession.mjs)
+with a deterministic test signer and no tank. The sender starts with 2.000807 SYS.
+The test checks that the recipient gets 12,345 plus 321 wei, the sender pays
+those amounts and the actual fees, the nonce reaches 3 and the owner rotates.
+
+The prepaid sender starts with prepaid credit and no native balance.
+The two lines in `pali-5757-prepaid-v1.hex` contain the signed raw transactions
+from the [Pali tank payment test](https://github.com/syscoin/pali-wallet/blob/07d51234c16e7a579540f88d3a2209d16563c3f4/scripts/shrincs-dev/eip8141-tank-payment.test.mjs#L166-L200).
+The test checks the tank debit, tip and refund using a test contract that adds
+the transfer amounts. It also checks that an incorrect tank runtime prevents
+payment.
 
 ```sh
 echo '2a0da0d50310c037950126491bb68cc523fb745d63b2ec04bf8e7cf106c056c8  api/tests/fixtures/eels-pali-5757-server.json' | sha256sum --check
+echo '20fe22514236d9f9e715dac5543c13f3b2e96a2b0a5776f2d2e539dd41275774  api/tests/fixtures/eels-pali-5757-server-v1.json' | sha256sum --check
+echo '20e3cd3ff4e6d07dcde0736ad9b488dddcff9b2eacf2c8365b58a7912ee588c4  api/tests/fixtures/pali-5757-prepaid-v1.hex' | sha256sum --check
+echo '0ae20107acdae386e7aa86315b94167e1ac4af6d11ddfe294a89725ed0a47fa8  api/tests/fixtures/pali-5757-ordinary-v1.hex' | sha256sum --check
 ```
 
-Set `ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY` to a separate output directory
-to export this batch. Its public input is
+To export a batch, set its variable below to a distinct existing directory
+before running the tests with `ZKSYS_5757_GUEST`. Each export contains the
+prover input `words.le32` and a 32-byte `public-input.bin`. CI checks the SHA-256
+of that file after comparing the host and guest statements.
+
+| Batch | Output directory variable | Public input (hex) |
+| --- | --- | --- |
+| Server v1 | `ZKSYS_SERVER_WALLET_V1_WITNESS_DIRECTORY` | `f3849b5e828c75c82c66e6478a4f98c3f8ba51decb1169bddb69c7cd01fa5dcb` |
+| Ordinary SYS | `ZKSYS_ORDINARY_V1_WITNESS_DIRECTORY` | `cd9c273a7a81795a0c0f40543bc6b22ddf4dc33802af6a6ff36ea346f95abb93` |
+| Prepaid zkSYS | `ZKSYS_PREPAID_V1_WITNESS_DIRECTORY` | `05b532a527fedbc8fb90aef4e3be190fca9881a33cf1ae1f90fcc70b4c167fb7` |
+
+For the historical account, `ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY` still
+exports the batch from [Server run 50598159261](https://github.com/syscoin/zksync-os-server/actions/runs/50598159261)
+(Server `6b98e408`, Pali `38922dc8`). Its four spends use 448,290, 406,785,
+406,791 and 418,816 header gas. Its public input is
 `cb0bbb8bf0328969db1eaa9ee9ca645aefc82a1f03347bfb615e7c90f6f25d3f`.
 `ZKSYS_TEST_WITNESS_DIRECTORY` still selects the original
 vector. Guest replay checks execution. Native proof generation and finalized
