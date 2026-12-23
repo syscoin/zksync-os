@@ -248,12 +248,12 @@ fn check_ordinary_pair() {
         &mut NopTxValidator,
     )
     .unwrap();
-    assert_eq!(receipts.len(), 2);
     let (forward, base, tips) = check_compact_result(
         (tree, pre),
         ctx,
         &pair,
         &out,
+        &receipts,
         FrameFeeAsset::NativeSys,
         std::env::var_os("ZKSYS_ORDINARY_V1_WITNESS_DIRECTORY"),
     );
@@ -388,12 +388,12 @@ fn check_prepaid_pair(
             );
             continue;
         }
-        assert_eq!(receipts.len(), 2);
         let (_, base, tips) = check_compact_result(
             (tree, pre),
             ctx,
             &pair,
             &out,
+            &receipts,
             FrameFeeAsset::PrepaidZkSys { tank },
             witness_dir.clone(),
         );
@@ -417,11 +417,47 @@ fn check_prepaid_pair(
 }
 
 #[cfg(feature = "zksys-5757")]
+fn check_compact_receipt(receipt: &[u8], tx: &FrameTransaction<'_>, cumulative_gas: u64) {
+    use alloy::rlp::{decode_exact, Header, PayloadView};
+
+    fn list(mut bytes: &[u8]) -> Vec<&[u8]> {
+        let PayloadView::List(fields) = Header::decode_raw(&mut bytes).unwrap() else {
+            panic!("expected an RLP list");
+        };
+        assert!(bytes.is_empty());
+        fields
+    }
+
+    let body = receipt.strip_prefix(&[0x06]).unwrap();
+    let [cumulative, payer, frames]: [&[u8]; 3] = list(body).try_into().unwrap();
+    assert_eq!(decode_exact::<u64>(cumulative).unwrap(), cumulative_gas);
+    assert_eq!(
+        decode_exact::<[u8; 20]>(payer).unwrap(),
+        *tx.header().sender
+    );
+    let frames = list(frames);
+    assert_eq!(frames.len(), tx.frames().len());
+
+    // Compact proofs pay the signed limit, even when it exceeds the verifier minimum.
+    let [status, gas, logs]: [&[u8]; 3] = list(frames[0]).try_into().unwrap();
+    let signed = tx.frames().next().unwrap().execution_limit;
+    assert_eq!(decode_exact::<u8>(status).unwrap(), 1);
+    let charged = decode_exact::<Vec<u64>>(gas).unwrap();
+    assert_eq!(charged, [signed, 0]);
+    assert!(list(logs).is_empty());
+    eprintln!(
+        "5757 proof {}: cumulative {cumulative_gas}, signed {signed}, execution/state {charged:?}",
+        hex::encode_prefixed(tx.transaction_hash())
+    );
+}
+
+#[cfg(feature = "zksys-5757")]
 fn check_compact_result(
     (tree, pre): (InMemoryTree<false>, InMemoryPreimageSource),
     ctx: BlockContext,
     pair: &[Vec<u8>],
     out: &forward_system::run::output::BlockOutput,
+    receipts: &[(usize, Vec<u8>)],
     asset: FrameFeeAsset,
     witness_dir: Option<std::ffi::OsString>,
 ) -> (
@@ -432,7 +468,9 @@ fn check_compact_result(
     use forward_system::run::{test_impl::InMemoryBatchState, BatchState};
     use zksync_os_interface::types::ExecutionResult;
     let sender = *FrameTransaction::decode(&pair[0]).unwrap().header().sender;
-    assert_eq!(out.frame_fee_payments.len(), 2);
+    assert_eq!(receipts.len(), pair.len());
+    assert_eq!(out.frame_fee_payments.len(), pair.len());
+    let mut cumulative_gas = 0;
     let (mut base, mut tips) = (U256::ZERO, U256::ZERO);
     for (index, (i, hash, fee)) in out.frame_fee_payments.iter().enumerate() {
         assert_eq!(*i, index);
@@ -443,6 +481,10 @@ fn check_compact_result(
         let tx = FrameTransaction::decode(&pair[*i]).unwrap();
         assert_eq!(hash.0, tx.transaction_hash());
         let gas_used = out.tx_results[*i].as_ref().unwrap().gas_used;
+        cumulative_gas += gas_used;
+        let (receipt_index, receipt) = &receipts[index];
+        assert_eq!(*receipt_index, index);
+        check_compact_receipt(receipt, &tx, cumulative_gas);
         let limits = tx.validate_static().unwrap();
         // Neither pair has blobs or a binding tip cap. Compute each component
         // independently of the VM's reservation and settlement helpers.
