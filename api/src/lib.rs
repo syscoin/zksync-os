@@ -1,54 +1,19 @@
 #![feature(allocator_api)]
 
-use std::{path::PathBuf, str::FromStr};
-
-use forward_system::run::{
-    test_impl::{InMemoryPreimageSource, InMemoryTree},
-    BlockContext, StorageCommitment,
-};
-use oracle_provider::ReadWitnessSource;
-use zksync_os_interface::traits::TxListSource;
+/// Runs the batch, and returns the output (that contains gas usage, transaction status etc.).
+pub use forward_system::run::{generate_proof_input, run_block};
+#[cfg(feature = "dev-frame-inspection")]
+pub mod dev_frame;
 pub mod helpers;
 
-/// Runs the batch, and returns the output (that contains gas usage, transaction status etc.).
-pub use forward_system::run::run_block;
-use zk_ee::common_structs::da_commitment_scheme::DACommitmentScheme;
-use zk_ee::common_structs::ProofData;
+pub use basic_bootloader::bootloader::block_flow::zk::receipt::frame as frame_receipt;
 
-/// Runs a block in RISC-V - using zksync_os binary - and returns the
-/// witness that can be passed to the prover subsystem.
-pub fn run_block_generate_witness(
-    block_context: BlockContext,
-    tree: InMemoryTree,
-    preimage_source: InMemoryPreimageSource,
-    tx_source: TxListSource,
-    proof_data: ProofData<StorageCommitment>,
-    da_commitment_scheme: DACommitmentScheme,
-    zksync_os_bin_path: &str,
-) -> Vec<u32> {
-    use forward_system::run::*;
+pub use basic_bootloader::bootloader::transaction::rlp_encoded::frame_wire::{
+    self, profile as frame_profile,
+};
 
-    let oracle = make_oracle_for_proofs_and_dumps_for_init_data(
-        block_context,
-        tree,
-        preimage_source,
-        tx_source,
-        Some(proof_data),
-        Some(da_commitment_scheme),
-        false,
-    );
-
-    // We'll wrap the source, to collect all the reads.
-    let copy_source = ReadWitnessSource::new(oracle);
-
-    let items = copy_source.get_read_items();
-    // By default - enable diagnostics is false (which makes the test run faster).
-    let path = PathBuf::from_str(zksync_os_bin_path).unwrap();
-    let output = zksync_os_runner::run(path, None, 1 << 36, copy_source);
-
-    // We return 0s in case of failure.
-    assert_ne!(output, [0u32; 8]);
-
-    let result = items.borrow().clone();
-    result
-}
+// Shared affordability used by an exact-state, priced estimation adapter.
+#[cfg(feature = "dev-frame-vm")]
+pub use zk_ee::system::frame_context::fee_tank::{
+    EstimateGasInterval, EstimateGasRegions, FrameFeeBalances, FrameFeeFundingError,
+};

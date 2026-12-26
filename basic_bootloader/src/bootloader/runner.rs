@@ -6,7 +6,7 @@ use core::fmt::Write;
 use core::mem::MaybeUninit;
 use errors::internal::InternalError;
 use ruint::aliases::B160;
-use system_hooks::*;
+use zk_ee::common_structs::system_hooks::{HooksStorage, SystemCallHook};
 use zk_ee::common_structs::CalleeAccountProperties;
 use zk_ee::error_ctx;
 use zk_ee::execution_environment_type::ExecutionEnvironmentType;
@@ -19,12 +19,31 @@ use zk_ee::system::errors::root_cause::RootCause;
 use zk_ee::system::errors::runtime::RuntimeError;
 use zk_ee::system::errors::subsystem::SubsystemError;
 use zk_ee::system::tracer::Tracer;
+use zk_ee::system::validator::TxValidator;
 use zk_ee::system::{errors::system::SystemError, logger::Logger, *};
+use zk_ee::system_log;
 use zk_ee::wrap_error;
 use zk_ee::{internal_error, out_of_ergs_error};
 
 use super::errors::BootloaderInterfaceError;
 use super::errors::BootloaderSubsystemError;
+
+#[cfg(feature = "dev-frame-vm")]
+// SYSCOIN: keep CALL and CREATE aligned with SELFDESTRUCT.
+use evm_interpreter::gas_constants::FRAME_NEW_ACCOUNT_STATE_GAS;
+
+#[cfg(feature = "dev-frame-vm")]
+fn frame_creates_account<S: EthereumLikeTypes>(
+    call: &ExternalCallRequest<'_, S>,
+    target: &CalleeAccountProperties<'_>,
+) -> bool {
+    let creates = call.modifier == CallModifier::Constructor
+        || (call.modifier == CallModifier::NoModifier && !call.nominal_token_value.is_zero());
+    creates
+        && target.nonce == 0
+        && target.unpadded_code_len == 0
+        && target.nominal_token_balance.is_zero()
+}
 
 /// Main execution loop.
 /// Expects the caller to start and close the entry frame.
@@ -35,6 +54,7 @@ pub fn run_till_completion<'a, S: EthereumLikeTypes>(
     initial_ee_version: ExecutionEnvironmentType,
     initial_request: ExternalCallRequest<S>,
     tracer: &mut impl Tracer<S>,
+    validator: &mut impl TxValidator<S>,
 ) -> Result<CompletedExecution<'a, S>, BootloaderSubsystemError>
 where
     S::IO: IOSubsystemExt,
@@ -43,9 +63,7 @@ where
 
     // NOTE: we do not need to make a new frame as we are in the root already
 
-    let _ = system
-        .get_logger()
-        .write_fmt(format_args!("Begin execution\n"));
+    system_log!(system, "Begin execution\n");
 
     let mut execution = ExecutionContext {
         system,
@@ -59,6 +77,7 @@ where
         initial_request,
         heap,
         tracer,
+        validator,
     )
 }
 
@@ -108,25 +127,51 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
     fn handle_requested_external_call<const IS_ENTRY_FRAME: bool>(
         &mut self,
         caller_ee_type: ExecutionEnvironmentType,
-        call_request: ExternalCallRequest<S>,
+        mut call_request: ExternalCallRequest<S>,
         heap: SliceVec<u8>,
         tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
     ) -> Result<CompletedExecution<'external, S>, BootloaderSubsystemError>
     where
         S::IO: IOSubsystemExt,
     {
-        // TODO: debug implementation for ruint types uses global alloc, which panics in ZKsync OS
-        #[cfg(not(target_arch = "riscv32"))]
-        {
-            let _ = self.system.get_logger().write_fmt(format_args!(
-                "External call or deploy to {:?}\n",
-                call_request.callee
-            ));
+        system_log!(
+            self.system,
+            "External call or deploy to {:?}\n",
+            call_request.callee
+        );
 
-            let _ = self.system.get_logger().write_fmt(format_args!(
-                "External call with parameters:\n{:?}\n",
-                &call_request,
-            ));
+        system_log!(
+            self.system,
+            "External call with parameters:\n{:?}\n",
+            &call_request,
+        );
+
+        // Pre-checks before even reading the callee, shouldn't warm up the callee
+        // on failure
+        match SupportedEEVMState::before_reading_callee(
+            // We use EVM as default
+            if caller_ee_type == ExecutionEnvironmentType::NoEE {
+                ExecutionEnvironmentType::EVM
+            } else {
+                caller_ee_type
+            },
+            self.system,
+            &mut call_request,
+            self.callstack_height,
+            tracer,
+        ) {
+            Ok(success) => {
+                if !success {
+                    return Ok(CompletedExecution {
+                        resources_returned: call_request.available_resources,
+                        result: CallResult::Failed {
+                            return_values: ReturnValues::empty(),
+                        },
+                    });
+                }
+            }
+            Err(e) => return Err(wrap_error!(e)),
         }
 
         // We begin execution of the requested call in the caller's context. This is necessary
@@ -178,6 +223,7 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
             external_call_launch_params,
             heap,
             tracer,
+            validator,
         );
 
         tracer.after_execution_frame_completed(
@@ -204,6 +250,7 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
         mut external_call_launch_params: ExecutionEnvironmentLaunchParams<S>,
         heap: SliceVec<u8>,
         tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
     ) -> Result<(S::Resources, CallResult<'external, S>), BootloaderSubsystemError>
     where
         S::IO: IOSubsystemExt,
@@ -245,6 +292,37 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
         // Create snapshot for rollbacks
         let rollback_handle = self.system.start_global_frame()?;
 
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(ctx) = self.system.frame_transaction.as_mut() {
+            if frame_creates_account(
+                &external_call_launch_params.external_call,
+                &external_call_launch_params
+                    .environment_parameters
+                    .callee_account_properties,
+            ) {
+                // The transfer and the new account are in the same child journal.
+                // A failed child returns the entire state charge to this frame.
+                let Some(left) = ctx
+                    .authority
+                    .state_gas_left
+                    .checked_sub(FRAME_NEW_ACCOUNT_STATE_GAS)
+                else {
+                    self.system.finish_global_frame(Some(&rollback_handle))?;
+                    external_call_launch_params
+                        .external_call
+                        .available_resources
+                        .exhaust_ergs();
+                    return Ok((
+                        external_call_launch_params
+                            .external_call
+                            .available_resources,
+                        CallResult::PreparationStepFailed,
+                    ));
+                };
+                ctx.authority.state_gas_left = left;
+            }
+        }
+
         // Try to execute transfer if requested
         if !self.perform_transfer_if_required(
             &mut external_call_launch_params.external_call,
@@ -264,20 +342,23 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
 
         // Only calls to addresses linked to a hook are considered special.
         // Any other call can execute code following the normal flow.
-        //
-        // TODO(EVM-1181): We should refactor the logic to avoid the duplicated lookup into the hook storage.
-        let is_call_to_special_address = external_call_launch_params.external_call.callee.as_uint()
+        let hook = if external_call_launch_params.external_call.callee.as_uint()
             < SPECIAL_ADDRESS_BOUND.as_uint()
-            && self.hooks.has_hook_for(
-                external_call_launch_params.external_call.callee.as_limbs()[0] as u16,
-            );
+        {
+            // SPECIAL_ADDRESS_BOUND fits in u16, so the truncating cast is safe here.
+            let callee_low = external_call_launch_params.external_call.callee.as_limbs()[0] as u16;
+            self.hooks.find_call_hook(callee_low)
+        } else {
+            None
+        };
 
-        if is_call_to_special_address {
+        if let Some(hook) = hook {
             // The call is targeting the "system contract" space.
             self.call_to_special_address_execute_callee_frame(
                 external_call_launch_params,
                 caller_ee_type,
                 rollback_handle,
+                hook,
             )
         } else {
             self.call_execute_callee_frame(
@@ -286,6 +367,7 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
                 next_ee_type,
                 rollback_handle,
                 tracer,
+                validator,
             )
         }
     }
@@ -305,10 +387,11 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
 
         // Check transfer is allowed and determine transfer target
         if !call_request.is_transfer_allowed() {
-            let _ = self.system.get_logger().write_fmt(format_args!(
+            system_log!(
+                self.system,
                 "Call failed: positive value with modifier {:?}\n",
                 call_request.modifier
-            ));
+            );
             return Err(internal_error!("Positive value with incorrect modifier").into());
         }
         // Adjust transfer target due to CALLCODE
@@ -329,7 +412,17 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
                     &call_request.nominal_token_value,
                 )
             }) {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                // SYSCOIN: EIP-7708 places this transfer before any logs from the callee.
+                #[cfg(feature = "dev-frame-vm")]
+                self.system.emit_frame_transfer(
+                    &mut call_request.available_resources,
+                    &call_request.caller,
+                    &target,
+                    &call_request.nominal_token_value,
+                )?;
+                Ok(true)
+            }
             Err(e) => {
                 match e {
                     SubsystemError::LeafUsage(_interface_error) => {
@@ -382,6 +475,7 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
         next_ee_type: ExecutionEnvironmentType,
         rollback_handle: SystemFrameSnapshot<S>,
         tracer: &mut impl Tracer<S>,
+        validator: &mut impl TxValidator<S>,
     ) -> Result<(S::Resources, CallResult<'external, S>), BootloaderSubsystemError>
     where
         S::IO: IOSubsystemExt,
@@ -414,7 +508,13 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
         let new_ee_type = new_vm.ee_type();
 
         let mut preemption = new_vm
-            .start_executing_frame(self.system, external_call_launch_params, heap, tracer)
+            .start_executing_frame(
+                self.system,
+                self.hooks,
+                external_call_launch_params,
+                heap,
+                tracer,
+            )
             .map_err(wrap_error!())?;
 
         // Execute until we get `End` preemption point
@@ -437,16 +537,24 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
                         request,
                         heap,
                         tracer,
+                        validator,
                     )?;
 
-                    let _ = self.system.get_logger().write_fmt(format_args!(
+                    system_log!(
+                        self.system,
                         "Return from call or deployment, success = {:?}\n",
                         !result.failed()
-                    ));
+                    );
                     self.callstack_height -= 1;
 
                     preemption = new_vm
-                        .continue_after_preemption(self.system, resources_returned, result, tracer)
+                        .continue_after_preemption(
+                            self.system,
+                            self.hooks,
+                            resources_returned,
+                            result,
+                            tracer,
+                        )
                         .map_err(wrap_error!())?;
                 }
                 ExecutionEnvironmentPreemptionPoint::End(CompletedExecution {
@@ -461,10 +569,8 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
                         .map_err(|_| internal_error!("must finish execution frame"))?;
 
                     let returndata_iter = return_values.returndata.iter().copied();
-                    let _ = self
-                        .system
-                        .get_logger()
-                        .write_fmt(format_args!("Returndata = "));
+
+                    system_log!(self.system, "Returndata = ");
                     let _ = self.system.get_logger().log_data(returndata_iter);
 
                     let return_values = self.copy_into_return_memory(return_values)?;
@@ -488,15 +594,17 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
         external_call_launch_params: ExecutionEnvironmentLaunchParams<S>,
         caller_ee_type: ExecutionEnvironmentType,
         rollback_handle: SystemFrameSnapshot<S>,
+        hook: SystemCallHook<S>,
     ) -> Result<(S::Resources, CallResult<'external, S>), BootloaderSubsystemError>
     where
         S::IO: IOSubsystemExt,
     {
         // Deploying attempt should be reverted
         if external_call_launch_params.external_call.modifier == CallModifier::Constructor {
-            let _ = self.system.get_logger().write_fmt(format_args!(
+            system_log!(
+                self.system,
                 "Attempt to deploy something on special address\n"
-            ));
+            );
             self.system
                 .finish_global_frame(Some(&rollback_handle))
                 .map_err(|_| internal_error!("must finish execution frame"))?;
@@ -512,12 +620,8 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
         }
 
         let return_memory = core::mem::take(&mut self.return_memory);
-        let resources_passed = external_call_launch_params
-            .external_call
-            .available_resources
-            .clone();
-        let (res, remaining_memory) = self.hooks.try_intercept(
-            external_call_launch_params.external_call.callee.as_limbs()[0] as u16,
+        let (system_hook_run_result, remaining_memory) = self.hooks.run_call_hook(
+            hook,
             external_call_launch_params.external_call,
             caller_ee_type as u8,
             self.system,
@@ -526,61 +630,41 @@ impl<'external, S: EthereumLikeTypes> ExecutionContext<'_, 'external, S> {
         // Reclaim unused return memory
         self.return_memory = remaining_memory;
 
-        if let Some(system_hook_run_result) = res {
-            let CompletedExecution {
-                resources_returned,
-                result,
-            } = system_hook_run_result;
+        let CompletedExecution {
+            resources_returned,
+            result,
+        } = system_hook_run_result;
 
-            let reverted = result.failed();
-            let return_values = result.return_values();
+        let reverted = result.failed();
+        let return_values = result.return_values();
 
-            let _ = self.system.get_logger().write_fmt(format_args!(
-                "Call to special address returned, success = {}\n",
-                !reverted
-            ));
+        system_log!(
+            self.system,
+            "Call to special address returned, success = {}\n",
+            !reverted
+        );
 
-            let returndata_slice = return_values.returndata;
-            let returndata_iter = returndata_slice.iter().copied();
-            let _ = self
-                .system
-                .get_logger()
-                .write_fmt(format_args!("Returndata = "));
-            let _ = self.system.get_logger().log_data(returndata_iter);
+        let returndata_slice = return_values.returndata;
+        let returndata_iter = returndata_slice.iter().copied();
+        system_log!(self.system, "Returndata = ");
+        let _ = self.system.get_logger().log_data(returndata_iter);
 
-            self.system
-                .finish_global_frame(if reverted {
-                    Some(&rollback_handle)
-                } else {
-                    None
-                })
-                .map_err(|_| internal_error!("must finish execution frame"))?;
+        self.system
+            .finish_global_frame(if reverted {
+                Some(&rollback_handle)
+            } else {
+                None
+            })
+            .map_err(|_| internal_error!("must finish execution frame"))?;
 
-            Ok((
-                resources_returned,
-                if reverted {
-                    CallResult::Failed { return_values }
-                } else {
-                    CallResult::Successful { return_values }
-                },
-            ))
-        } else {
-            let resources_returned = resources_passed;
-            // it's an empty account for all the purposes
-            let _ = self.system.get_logger().write_fmt(format_args!(
-                "Call to special address was not intercepted\n",
-            ));
-            self.system
-                .finish_global_frame(None)
-                .map_err(|_| internal_error!("must finish execution frame"))?;
-
-            Ok((
-                resources_returned,
-                CallResult::Successful {
-                    return_values: ReturnValues::empty(),
-                },
-            ))
-        }
+        Ok((
+            resources_returned,
+            if reverted {
+                CallResult::Failed { return_values }
+            } else {
+                CallResult::Successful { return_values }
+            },
+        ))
     }
 }
 
@@ -637,7 +721,25 @@ where
         Err(SystemError::LeafDefect(e)) => return Err(e.into()),
     };
 
+    #[cfg(feature = "dev-frame-vm")]
+    let frame_pricing = system.frame_transaction.is_some();
+    #[cfg(not(feature = "dev-frame-vm"))]
+    let frame_pricing = false;
     let resources_for_callee_frame = if !IS_ENTRY_FRAME {
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(ctx) = &system.frame_transaction {
+            // CALL must detect an insufficient state budget in its caller, before the
+            // depth or balance failure that would otherwise just return zero.
+            if call_request.modifier == CallModifier::NoModifier
+                && frame_creates_account(&call_request, &callee_account_properties)
+                && ctx.authority.state_gas_left < FRAME_NEW_ACCOUNT_STATE_GAS
+            {
+                resources_in_caller_frame.exhaust_ergs();
+                return Ok(CallPreparationResult::OutOfErgs {
+                    resources_in_caller_frame,
+                });
+            }
+        }
         // now we should ask current EE to calculate resources for the callee frame
         let mut callee_resources =
             match SupportedEEVMState::<S>::calculate_resources_passed_in_external_call(
@@ -645,6 +747,7 @@ where
                 &mut resources_in_caller_frame,
                 &call_request,
                 &callee_account_properties,
+                frame_pricing,
             ) {
                 Ok(x) => x,
                 Err(x) => {
@@ -668,13 +771,12 @@ where
     };
 
     if DEBUG_OUTPUT {
-        let _ = system.get_logger().write_fmt(format_args!(
+        system_log!(
+            system,
             "Bytecode len for `callee` = {}\n",
             callee_account_properties.bytecode.len(),
-        ));
-        let _ = system
-            .get_logger()
-            .write_fmt(format_args!("Bytecode for `callee` = "));
+        );
+        system_log!(system, "Bytecode for `callee` = ");
         let _ = system
             .get_logger()
             .log_data(callee_account_properties.bytecode.iter().copied());
@@ -754,8 +856,7 @@ where
         )
         .and_then(|account_properties| {
             // Note: we ignore delegation in case if this is a constructor call. EE should revert due to collision.
-            let properties = if cfg!(feature = "eip-7702")
-                && account_properties.is_delegated.0
+            let properties = if account_properties.is_delegated.0
                 && call_request.modifier != CallModifier::Constructor
             {
                 // Resolve delegation following EIP-7702 (only one level
@@ -783,9 +884,10 @@ where
         }) {
         Ok((account_properties, delegate)) => (account_properties, delegate),
         Err(SystemError::LeafRuntime(RuntimeError::OutOfErgs(_))) => {
-            let _ = system.get_logger().write_fmt(format_args!(
+            system_log!(
+                system,
                 "Call failed: insufficient resources to read callee account data\n",
-            ));
+            );
             return Err(out_of_ergs_error!());
         }
         Err(SystemError::LeafRuntime(RuntimeError::FatalRuntimeError(e))) => {

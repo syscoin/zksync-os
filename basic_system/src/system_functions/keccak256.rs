@@ -28,11 +28,22 @@ impl<R: Resources> SystemFunction<R, Keccak256Errors> for Keccak256Impl {
     }
 }
 
+pub const fn keccak256_native_cost_u64(len: usize) -> u64 {
+    // +1 accounts for keccak padding which always adds at least one byte.
+    let rounds = len.saturating_add(1).div_ceil(KECCAK256_CHUNK_SIZE);
+    let rounds = if rounds == 0 { 1 } else { rounds };
+    keccak256_native_cost_for_rounds_u64(rounds)
+}
+
+// Note: `#[inline(never)]` is required, otherwise compiler produces signed multiplication instruction.
+#[inline(never)]
+pub const fn keccak256_native_cost_for_rounds_u64(rounds: usize) -> u64 {
+    (rounds as u64) * KECCAK256_ROUND_NATIVE_COST + KECCAK256_BASE_NATIVE_COST
+}
+
 pub fn keccak256_native_cost<R: Resources>(len: usize) -> R::Native {
     use zk_ee::system::Computational;
-    let rounds = core::cmp::max(1, len.div_ceil(KECCAK256_CHUNK_SIZE));
-    let native_cost = (rounds as u64) * KECCAK256_ROUND_NATIVE_COST + KECCAK256_BASE_NATIVE_COST;
-    R::Native::from_computational(native_cost)
+    R::Native::from_computational(keccak256_native_cost_u64(len))
 }
 
 fn keccak256_as_system_function_inner<D: ?Sized + TryExtend<u8>, R: Resources>(
@@ -44,7 +55,8 @@ fn keccak256_as_system_function_inner<D: ?Sized + TryExtend<u8>, R: Resources>(
     let native_cost = keccak256_native_cost::<R>(src.len());
     resources.charge(&R::from_ergs_and_native(ergs_cost, native_cost))?;
 
-    use crypto::sha3::*;
+    use crypto::sha3::Keccak256;
+    use crypto::MiniDigest;
     let mut hasher = Keccak256::new();
     hasher.update(src);
     let hash = hasher.finalize();

@@ -1,11 +1,6 @@
 #![cfg_attr(not(feature = "testing"), no_std)]
 #![feature(allocator_api)]
-#![feature(iter_advance_by)]
 #![allow(incomplete_features)]
-#![feature(generic_const_exprs)]
-#![feature(vec_push_within_capacity)]
-#![feature(slice_swap_unchecked)]
-#![feature(ptr_as_ref_unchecked)]
 #![allow(clippy::new_without_default)]
 #![allow(clippy::needless_lifetimes)]
 #![allow(clippy::needless_borrow)]
@@ -34,7 +29,7 @@ use errors::EvmSubsystemError;
 use evm_stack::EvmStack;
 use gas::Gas;
 use gas_constants::{SHA3, SHA3WORD};
-use ruint::aliases::U256;
+use u256::U256;
 use zk_ee::execution_environment_type::ExecutionEnvironmentType;
 use zk_ee::memory::slice_vec::SliceVec;
 use zk_ee::system::errors::root_cause::{GetRootCause, RootCause};
@@ -46,7 +41,8 @@ use zk_ee::system::{Ergs, EthereumLikeTypes, Resource, Resources, System, System
 use alloc::vec::Vec;
 use zk_ee::utils::*;
 use zk_ee::{internal_error, types_config::*};
-use zksync_os_evm_errors::EvmError;
+
+use zk_ee::system::evm::EvmError;
 
 mod ee_trait_impl;
 pub mod errors;
@@ -58,7 +54,8 @@ pub mod instructions;
 pub mod interpreter;
 pub mod native_resource_constants;
 pub mod opcodes;
-pub mod u256;
+pub mod precompile_addresses;
+pub mod u256_helpers;
 pub mod utils;
 
 pub(crate) const THIS_EE_TYPE: ExecutionEnvironmentType = ExecutionEnvironmentType::EVM;
@@ -105,6 +102,8 @@ pub struct Interpreter<'a, S: SystemTypes> {
     pub call_value: U256,
     /// Is interpreter call static.
     pub is_static: bool,
+    #[cfg(feature = "dev-frame-vm")]
+    pub(crate) is_frame_proof: bool,
     /// Is interpreter call executing construction code.
     pub is_constructor: bool,
     /// Indicating that EE is waiting for the result of some operation from the OS. `continue_after_preemption` will panic if this is None
@@ -178,7 +177,8 @@ impl<'ee, S: EthereumLikeTypes> EvmFrameInterface<S> for InterpreterExternal<'ee
 
     fn refund_counter(&self) -> u32 {
         use zk_ee::system::IOSubsystem;
-        self.system.io.get_refund_counter()
+        let refund = self.system.io.get_refund_counter();
+        refund.ergs().0.div_ceil(ERGS_PER_GAS) as u32
     }
 }
 
@@ -186,7 +186,8 @@ pub const STACK_SIZE: usize = 1024;
 pub const MAX_CODE_SIZE: usize = 0x6000;
 pub const MAX_INITCODE_SIZE: usize = MAX_CODE_SIZE * 2;
 pub const ERGS_PER_GAS: u64 = 256;
-pub const ERGS_PER_GAS_U256: U256 = U256::from_limbs([ERGS_PER_GAS, 0, 0, 0]);
+pub const ERGS_PER_GAS_U256: ruint::aliases::U256 =
+    ruint::aliases::U256::from_limbs([ERGS_PER_GAS, 0, 0, 0]);
 pub const BYTECODE_ALIGNMENT: usize = core::mem::size_of::<u64>();
 
 #[derive(Debug)]
@@ -315,9 +316,9 @@ pub struct BitMapOwned<A: Allocator> {
 }
 
 impl<A: Allocator> BitMapOwned<A> {
-    /// Allocates a bitmap for a bytecode of length [capacity].
-    pub(crate) fn allocate_for_bit_capacity(capacity: usize, allocator: A) -> Self {
-        let u64_capacity = capacity.next_multiple_of(u64::BITS as usize) / (u64::BITS as usize);
+    /// Allocates a zeroed bitmap with space for at least `capacity` bits.
+    pub fn allocate_for_bit_capacity(capacity: usize, allocator: A) -> Self {
+        let u64_capacity = capacity.div_ceil(u64::BITS as usize);
         let word_capacity = u64_capacity * (u64::BITS as usize / usize::BITS as usize);
         let mut storage = Vec::with_capacity_in(word_capacity, allocator);
         storage.resize(word_capacity, 0);
@@ -328,6 +329,26 @@ impl<A: Allocator> BitMapOwned<A> {
     #[inline(always)]
     pub fn as_words(&self) -> &[usize] {
         &self.inner
+    }
+
+    /// Returns the bit at `pos`, or `None` if it is outside the bitmap.
+    #[inline(always)]
+    pub fn get_bit(&self, pos: usize) -> Option<bool> {
+        let (word_idx, bit_idx) = (pos / usize::BITS as usize, pos % usize::BITS as usize);
+        self.inner
+            .get(word_idx)
+            .map(|word| word & (1usize << bit_idx) != 0)
+    }
+
+    /// Sets the bit at `pos`. Returns `false` if it is outside the bitmap.
+    #[inline(always)]
+    pub fn set_bit_on(&mut self, pos: usize) -> bool {
+        let (word_idx, bit_idx) = (pos / usize::BITS as usize, pos % usize::BITS as usize);
+        let Some(word) = self.inner.get_mut(word_idx) else {
+            return false;
+        };
+        *word |= 1usize << bit_idx;
+        true
     }
 
     /// # Safety

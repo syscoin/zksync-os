@@ -38,11 +38,10 @@ pub trait StorageCacheModel: Sized + SnapshottableIo {
         address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         oracle: &mut impl IOOracle,
-        is_access_list: bool,
     ) -> Result<(), SystemError>;
 
     // returns old value
-    fn write(
+    fn write<const FRAME: bool>(
         &mut self,
         ee_type: ExecutionEnvironmentType,
         resources: &mut Self::Resources,
@@ -50,8 +49,38 @@ pub trait StorageCacheModel: Sized + SnapshottableIo {
         key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
         new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
         oracle: &mut impl IOOracle,
-        // cold_value_oracle_fn: impl FnMut() -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageValue, InternalError>
-    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageKey, SystemError>;
+        // cold_value_oracle_fn: impl FnMut() -> Result<(<Self::IOTypes as SystemIOTypesConfig>::StorageValue, InternalError>
+    ) -> Result<
+        (
+            <Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+            zk_ee::system::SlotChange,
+        ),
+        SystemError,
+    >;
+
+    /// SYSCOIN: Bootloader-only read for the pinned zkSYS fee ledger. It pays
+    /// native storage work without changing EVM warmth.
+    fn fee_ledger_read(
+        &mut self,
+        resources: &mut Self::Resources,
+        address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
+        key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+        oracle: &mut impl IOOracle,
+    ) -> Result<<Self::IOTypes as SystemIOTypesConfig>::StorageValue, SystemError>;
+
+    /// SYSCOIN: Bootloader-only compare-and-write for the pinned zkSYS fee
+    /// ledger. It never changes EVM warmth/refunds; `rebase_evm_original`
+    /// establishes the post-precharge EIP-2200 original value.
+    fn fee_ledger_write(
+        &mut self,
+        resources: &mut Self::Resources,
+        address: &<Self::IOTypes as SystemIOTypesConfig>::Address,
+        key: &<Self::IOTypes as SystemIOTypesConfig>::StorageKey,
+        expected_current: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+        new_value: &<Self::IOTypes as SystemIOTypesConfig>::StorageValue,
+        rebase_evm_original: bool,
+        oracle: &mut impl IOOracle,
+    ) -> Result<(), SystemError>;
 
     // special access function for account properties. Not all enum options could be supported
     fn read_special_account_property<T: SpecialAccountProperty>(

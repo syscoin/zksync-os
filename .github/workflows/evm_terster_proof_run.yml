@@ -7,27 +7,23 @@ on:
 
 permissions: read-all
 
+env:
+    ZKSYNC_RISC_V_RUN: true
+    CI: true
+    ZKSYNC_USE_CUDA_STUBS: true
+
 jobs:
     evm_state_tests:
         name: EF EVM state tests with proof run
         runs-on: [matterlabs-ci-runner-high-performance]
         steps:
             - uses: actions/checkout@v4
-            - uses: actions-rust-lang/setup-rust-toolchain@v1
+            - uses: ./.github/actions/setup-toolchain
               with:
-                  rustflags: ""
-            - name: Setup
-              run: |
-                  rustup toolchain install
-                  rustup set profile minimal
-                  cargo install cargo-binutils
+                  release-token: ${{ secrets.RELEASE_TOKEN }}
             - name: Compile for RISC-V
               working-directory: ./zksync_os
               run: |
-                  rustup target add riscv32i-unknown-none-elf
-                  cargo install cargo-binutils
-                  rustup component add llvm-tools-preview
-                  rustup component add rust-src
                   ./dump_bin.sh --type evm-tester
             - name: Download ethereum execution spec tests fixtures
               working-directory: ./tests/evm_tester

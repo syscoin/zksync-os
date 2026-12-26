@@ -1,0 +1,23 @@
+# SYSCOIN: Both the installed program and the direct-settlement recursion identity must match.
+guest_source = "fe795895f441db4df8fa77307a090a09e8cb2951"
+l2_chain_id = 5757
+settlement_chain_id = 57
+da_scheme = 5
+bootloader_marker_slot = "0678b576bbd3b9af1682ceb1adf154bbfad21b773c6a087fc156df41ec0645fc"
+bootloader_marker_value = "f720218fa28ba623de48c9dcd9154cc40bbd14e2ece3b88479e0ea898b23f720"
+
+[artifacts]
+"app.bin" = "42b99d0cfe51688ad200d0d9d804810b959f8af153892e7a9dda2b437a26ab7c"
+"app.text" = "eeef798d4bccd6aa639fed7f3fd52911ee4be79bda1411e75cf5153ef177e82f"
+"app.elf" = "0a75fccabf73c3e9b88363a25dc4d4996e8b036ecd1ef720b8c69a33abae2f0e"
+
+[worker]
+proof_profile = "native-ext6-nc1"
+revision = "a6a4b190a56c3df03c91d565a482c2224a26aabe"
+full_statement_verifiers_git_tree = "52a20e75216842fd901dfa8af87612f9b78b3770"
+soundness_mode = "ethproofs-soundcalc"
+unrolled_prefix_layers = 1
+program_hash = "27da76c7ffb210b4b59c268d8f31efaf4dc3070cab3f7d491adc0457b5a8a535"
+base_end_params_le = "4a756f3365bb5065ddd9490c73e5689874c7c8b357893b43c24d7acdaa6c098a"
+recursion_hash = "5a752aa7920add421d7ed8c1608cda26ecc8aafcc465c86bce268e54175f99c0"
+trusted_params_sha256 = "19ffd4b1e5f1fcd9b54ab7c097eee76169b30c68103b19c579e6f2f7dd6aa57d"

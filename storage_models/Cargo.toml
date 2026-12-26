@@ -11,7 +11,8 @@ categories.workspace = true
 
 [dependencies]
 zk_ee = { path = "../zk_ee", default-features = false }
-crypto = { path = "../crypto", default-features = false }
 
 [features]
+dev-frame-vm = []
 testing = ["zk_ee/testing"]
+delegation = ["zk_ee/delegation"]

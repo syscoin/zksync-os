@@ -1,7 +1,7 @@
 use crate::bootloader::EVM_EE_BYTE;
 use errors::{EESubsystemError, InterfaceError};
 use zk_ee::{
-    common_structs::CalleeAccountProperties,
+    common_structs::{system_hooks::HooksStorage, CalleeAccountProperties},
     execution_environment_type::ExecutionEnvironmentType,
     interface_error,
     memory::slice_vec::SliceVec,
@@ -41,6 +41,7 @@ impl<'ee, S: EthereumLikeTypes> SupportedEEVMState<'ee, S> {
         resources_in_caller_frame: &mut S::Resources,
         call_request: &ExternalCallRequest<S>,
         callee_account_properties: &CalleeAccountProperties,
+        frame_pricing: bool,
     ) -> Result<S::Resources, EESubsystemError> {
         match ee_version {
             ExecutionEnvironmentType::EVM => {
@@ -48,6 +49,7 @@ impl<'ee, S: EthereumLikeTypes> SupportedEEVMState<'ee, S> {
                     resources_in_caller_frame,
                     call_request,
                     callee_account_properties,
+                    frame_pricing,
                 )
                 .map_err(wrap_error!())
             }
@@ -65,6 +67,31 @@ impl<'ee, S: EthereumLikeTypes> SupportedEEVMState<'ee, S> {
             ExecutionEnvironmentType::EVM => SystemBoundEVMInterpreter::new(system)
                 .map(Self::EVM)
                 .map_err(wrap_error!()),
+            ExecutionEnvironmentType::NoEE => Err(interface_error!(
+                InterfaceError::UnsupportedExecutionEnvironment
+            )),
+        }
+    }
+
+    /// Pre-checks to be performed before reading callee
+    pub fn before_reading_callee<'a, 'i: 'ee, 'h: 'ee>(
+        ee_version: ExecutionEnvironmentType,
+        system: &mut System<S>,
+        call_request: &mut ExternalCallRequest<S>,
+        callstack_depth: usize,
+        tracer: &mut impl Tracer<S>,
+    ) -> Result<bool, EESubsystemError>
+    where
+        S::IO: IOSubsystemExt,
+    {
+        match ee_version {
+            ExecutionEnvironmentType::EVM => SystemBoundEVMInterpreter::<S>::before_reading_callee(
+                system,
+                call_request,
+                callstack_depth,
+                tracer,
+            )
+            .map_err(wrap_error!()),
             ExecutionEnvironmentType::NoEE => Err(interface_error!(
                 InterfaceError::UnsupportedExecutionEnvironment
             )),
@@ -97,6 +124,7 @@ impl<'ee, S: EthereumLikeTypes> SupportedEEVMState<'ee, S> {
     pub fn start_executing_frame<'a, 'i: 'ee, 'h: 'ee>(
         &'a mut self,
         system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
         initial_state: ExecutionEnvironmentLaunchParams<'i, S>,
         heap: SliceVec<'h, u8>,
         tracer: &mut impl Tracer<S>,
@@ -106,7 +134,7 @@ impl<'ee, S: EthereumLikeTypes> SupportedEEVMState<'ee, S> {
     {
         match self {
             Self::EVM(evm_frame) => evm_frame
-                .start_executing_frame(system, initial_state, heap, tracer)
+                .start_executing_frame(system, hooks, initial_state, heap, tracer)
                 .map_err(wrap_error!()),
         }
     }
@@ -114,6 +142,7 @@ impl<'ee, S: EthereumLikeTypes> SupportedEEVMState<'ee, S> {
     pub fn continue_after_preemption<'a, 'res: 'ee>(
         &'a mut self,
         system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
         returned_resources: S::Resources,
         call_result: CallResult<'res, S>,
         tracer: &mut impl Tracer<S>,
@@ -123,7 +152,7 @@ impl<'ee, S: EthereumLikeTypes> SupportedEEVMState<'ee, S> {
     {
         match self {
             Self::EVM(evm_frame) => evm_frame
-                .continue_after_preemption(system, returned_resources, call_result, tracer)
+                .continue_after_preemption(system, hooks, returned_resources, call_result, tracer)
                 .map_err(wrap_error!()),
         }
     }

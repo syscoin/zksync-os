@@ -1,0 +1,95 @@
+name: zkSYS 5757 guest
+on:
+  pull_request:
+    paths:
+      - '**/*.rs'
+      - 'api/tests/fixtures/eels-pali-5757-*.json'
+      - 'api/tests/fixtures/pali-5757-*.hex'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - '**/.cargo/config.toml'
+      - rust-toolchain.toml
+      - zksync_os/reproduce/zksys-5757.toml
+      - zksync_os/reproduce/private_frame_guest.py
+      - .github/workflows/zksys-mainnet-frame.yml
+      - .github/actions/setup-toolchain/action.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_DEBUG: "false"
+  ZKSYNC_USE_CUDA_STUBS: "true"
+jobs:
+  build:
+    if: >-
+      github.repository == 'syscoin/zksync-os' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.head_ref == 'syscoin/v33-mainnet-frame-5757' ||
+       github.head_ref == 'codex/5757-frame-prepaid-fees' ||
+       startsWith(github.head_ref, 'codex/launch-integration-'))
+    runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        replica: [a, b]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-toolchain
+      - name: Check the 5757 Server and Pali inputs before replay
+        run: |
+          echo "2a0da0d50310c037950126491bb68cc523fb745d63b2ec04bf8e7cf106c056c8  api/tests/fixtures/eels-pali-5757-server.json" | sha256sum --check
+          echo "20fe22514236d9f9e715dac5543c13f3b2e96a2b0a5776f2d2e539dd41275774  api/tests/fixtures/eels-pali-5757-server-v1.json" | sha256sum --check
+          echo "20e3cd3ff4e6d07dcde0736ad9b488dddcff9b2eacf2c8365b58a7912ee588c4  api/tests/fixtures/pali-5757-prepaid-v1.hex" | sha256sum --check
+          echo "0ae20107acdae386e7aa86315b94167e1ac4af6d11ddfe294a89725ed0a47fa8  api/tests/fixtures/pali-5757-ordinary-v1.hex" | sha256sum --check
+      - name: Build candidate in the pinned Linux layout
+        run: python3 zksync_os/reproduce/private_frame_guest.py --deployment 5757 "$GITHUB_WORKSPACE"
+      - name: Check the guest against the native settlement pins
+        working-directory: zksync_os/dist/canonical_frame_5757
+        run: |
+          sha256sum app.bin app.text app.elf manifest.toml > SHA256SUMS
+          python3 - <<'PYTHON'
+          import hashlib, pathlib, tomllib
+          pins = tomllib.loads(pathlib.Path("../../reproduce/zksys-5757.toml").read_text())
+          for name, digest in pins["artifacts"].items():
+              actual = hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest()
+              if actual != digest:
+                  raise SystemExit(f"{name}: expected {digest}, got {actual}")
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zksys-5757-guest-${{ matrix.replica }}
+          path: zksync_os/dist/canonical_frame_5757
+          if-no-files-found: error
+      - name: Check profile selection and replay the guest
+        if: matrix.replica == 'a'
+        env:
+          ZKOS_CANONICAL_FRAME_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
+          ZKSYS_5757_GUEST: ${{ github.workspace }}/zksync_os/dist/canonical_frame_5757
+          ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY: ${{ runner.temp }}/server-wallet
+          ZKSYS_SERVER_WALLET_V1_WITNESS_DIRECTORY: ${{ runner.temp }}/server-wallet-v1
+          ZKSYS_PREPAID_V1_WITNESS_DIRECTORY: ${{ runner.temp }}/prepaid-v1
+          ZKSYS_ORDINARY_V1_WITNESS_DIRECTORY: ${{ runner.temp }}/ordinary-v1
+        run: |
+          mkdir "$ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY" "$ZKSYS_SERVER_WALLET_V1_WITNESS_DIRECTORY"
+          mkdir "$ZKSYS_PREPAID_V1_WITNESS_DIRECTORY" "$ZKSYS_ORDINARY_V1_WITNESS_DIRECTORY"
+          cargo test --release --locked -p zksync_os_api --features zksys-5757 --test zksys_mainnet_profile --test canonical_frame_blocks -- --nocapture --test-threads=1
+          echo "0b05ce926bd6792838f506d39540f43f0daae92c898d8545051ab4b571c9112c  $ZKSYS_SERVER_WALLET_WITNESS_DIRECTORY/public-input.bin" | sha256sum --check
+          echo "9c522ab986193ec07275c8018953e3c26af8b2b5d6635fa473f54507d676cce3  $ZKSYS_SERVER_WALLET_V1_WITNESS_DIRECTORY/public-input.bin" | sha256sum --check
+          echo "f109e430b8227fba33e3d197ab2ec56b704b84866136c47c587c091e4e5a84d6  $ZKSYS_PREPAID_V1_WITNESS_DIRECTORY/public-input.bin" | sha256sum --check
+          echo "50f28eae3d36e1317e89b98878a7ad8b866a3c7cee495e03f5e200b787bc084b  $ZKSYS_ORDINARY_V1_WITNESS_DIRECTORY/public-input.bin" | sha256sum --check
+  compare:
+    needs: build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: zksys-5757-guest-*
+      - name: Verify both independent builds
+        run: |
+          for dir in zksys-5757-guest-a zksys-5757-guest-b; do
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+          done
+          cmp zksys-5757-guest-a/SHA256SUMS zksys-5757-guest-b/SHA256SUMS

@@ -1,5 +1,6 @@
+use crate::run::convert_alloy::IntoAlloy;
 use crate::run::TxResultCallback;
-use basic_bootloader::bootloader::block_header::BlockHeader;
+use basic_bootloader::bootloader::block_flow::zk::receipt::frame::ObservedFrameFee;
 use basic_bootloader::bootloader::result_keeper::{ResultKeeperExt, TxProcessingOutput};
 use ruint::aliases::B160;
 use std::alloc::Global;
@@ -7,16 +8,18 @@ use zk_ee::common_structs::{
     GenericEventContent, GenericEventContentWithTxRef, GenericLogContent,
     GenericLogContentWithTxRef, PreimageType,
 };
-use zk_ee::storage_types::MAX_EVENT_TOPICS;
 use zk_ee::system::IOResultKeeper;
+use zk_ee::system::MAX_EVENT_TOPICS;
 use zk_ee::types_config::EthereumIOTypesConfig;
 use zk_ee::utils::{Bytes32, UsizeAlignedByteBox};
 
 // Use interface type as the direct place-in, can be changed in the future.
 pub use zksync_os_interface::types::TxProcessingOutputOwned;
 
-pub struct ForwardRunningResultKeeper<TR: TxResultCallback> {
-    pub block_header: Option<BlockHeader>,
+pub struct ForwardRunningResultKeeper<TR: TxResultCallback, T: 'static + Sized = ()> {
+    pub block_header: Option<T>,
+    pub frame_receipts: Vec<(usize, Vec<u8>)>,
+    pub frame_fee_payments: Vec<(usize, alloy::primitives::B256, ObservedFrameFee)>,
     pub events: Vec<GenericEventContent<MAX_EVENT_TOPICS, EthereumIOTypesConfig>>,
     pub logs: Vec<GenericLogContent<EthereumIOTypesConfig>>,
     pub storage_writes: Vec<(B160, Bytes32, Bytes32)>,
@@ -24,33 +27,36 @@ pub struct ForwardRunningResultKeeper<TR: TxResultCallback> {
         Result<TxProcessingOutputOwned, basic_bootloader::bootloader::errors::InvalidTransaction>,
     >,
     pub new_preimages: Vec<(Bytes32, Vec<u8>, PreimageType)>,
-    pub pubdata: Vec<u8>,
-
     pub tx_result_callback: TR,
+    pub block_computational_native_used: u64,
+    pub block_pubdata_used: u64,
 }
 
-impl<TR: TxResultCallback> ForwardRunningResultKeeper<TR> {
+impl<TR: TxResultCallback, T: 'static + Sized> ForwardRunningResultKeeper<TR, T> {
     pub fn new(tx_result_callback: TR) -> Self {
         Self {
             block_header: None,
+            frame_receipts: Vec::new(),
+            frame_fee_payments: Vec::new(),
             events: vec![],
             logs: vec![],
             storage_writes: vec![],
             tx_results: vec![],
             new_preimages: vec![],
-            pubdata: vec![],
             tx_result_callback,
+            block_computational_native_used: 0,
+            block_pubdata_used: 0,
         }
     }
 }
 
-impl<TR: TxResultCallback> IOResultKeeper<EthereumIOTypesConfig>
-    for ForwardRunningResultKeeper<TR>
+impl<TR: TxResultCallback, T: 'static + Sized> IOResultKeeper<EthereumIOTypesConfig>
+    for ForwardRunningResultKeeper<TR, T>
 {
     fn events<'a>(
         &mut self,
         iter: impl Iterator<
-            Item = GenericEventContentWithTxRef<'a, { MAX_EVENT_TOPICS }, EthereumIOTypesConfig>,
+            Item = GenericEventContentWithTxRef<'a, MAX_EVENT_TOPICS, EthereumIOTypesConfig>,
         >,
     ) {
         self.events = iter
@@ -84,13 +90,34 @@ impl<TR: TxResultCallback> IOResultKeeper<EthereumIOTypesConfig>
             .map(|(hash, preimage, preimage_type)| (*hash, preimage.to_vec(), preimage_type))
             .collect();
     }
-
-    fn pubdata(&mut self, value: &[u8]) {
-        self.pubdata.extend_from_slice(value);
-    }
 }
 
-impl<TR: TxResultCallback> ResultKeeperExt for ForwardRunningResultKeeper<TR> {
+impl<TR: TxResultCallback, T: 'static + Sized> ResultKeeperExt<EthereumIOTypesConfig>
+    for ForwardRunningResultKeeper<TR, T>
+{
+    type BlockHeader = T;
+
+    fn canonical_frame_receipt(
+        &mut self,
+        encode: impl FnOnce(&mut dyn zk_ee::utils::write_bytes::WriteBytes),
+    ) {
+        struct Bytes(Vec<u8>);
+        impl zk_ee::utils::write_bytes::WriteBytes for Bytes {
+            fn write(&mut self, bytes: &[u8]) {
+                self.0.extend_from_slice(bytes);
+            }
+        }
+        let mut envelope = Bytes(Vec::new());
+        encode(&mut envelope);
+        self.frame_receipts
+            .push((self.tx_results.len(), envelope.0));
+    }
+
+    fn canonical_frame_fee(&mut self, hash: Bytes32, fee: ObservedFrameFee) {
+        self.frame_fee_payments
+            .push((self.tx_results.len(), hash.into_alloy(), fee));
+    }
+
     fn tx_processed(
         &mut self,
         tx_result: Result<
@@ -101,7 +128,7 @@ impl<TR: TxResultCallback> ResultKeeperExt for ForwardRunningResultKeeper<TR> {
         let owned_result = tx_result.map(|output| TxProcessingOutputOwned {
             status: output.status,
             output: output.output.to_vec(),
-            contract_address: output.contract_address.map(|a| a.to_be_bytes().into()),
+            contract_address: output.contract_address.map(IntoAlloy::into_alloy),
             gas_used: output.gas_used,
             gas_refunded: output.gas_refunded,
             computational_native_used: output.computational_native_used,
@@ -112,8 +139,16 @@ impl<TR: TxResultCallback> ResultKeeperExt for ForwardRunningResultKeeper<TR> {
         self.tx_results.push(owned_result);
     }
 
-    fn block_sealed(&mut self, block_header: BlockHeader) {
+    fn block_sealed(&mut self, block_header: Self::BlockHeader) {
         self.block_header = Some(block_header);
+    }
+
+    fn record_block_native_used(&mut self, native_used: u64) {
+        self.block_computational_native_used = native_used;
+    }
+
+    fn record_block_pubdata_used(&mut self, pubdata_used: u64) {
+        self.block_pubdata_used = pubdata_used;
     }
 
     fn get_gas_used(&self) -> u64 {
@@ -121,5 +156,144 @@ impl<TR: TxResultCallback> ResultKeeperExt for ForwardRunningResultKeeper<TR> {
             .iter()
             .map(|r| r.as_ref().map_or(0, |r| r.gas_used))
             .sum()
+    }
+}
+
+///
+///  Result keeper for prover input run.
+///  Adds pubdata to ForwardRunningResultKeeper
+///
+pub struct ProverInputResultKeeper<TR: TxResultCallback, T: 'static + Sized = ()> {
+    pub forward_running_rk: ForwardRunningResultKeeper<TR, T>,
+    pub pubdata: Vec<u8>,
+}
+
+impl<TR: TxResultCallback, T: 'static + Sized> ProverInputResultKeeper<TR, T> {
+    pub fn new(tx_result_callback: TR) -> Self {
+        Self {
+            forward_running_rk: ForwardRunningResultKeeper::new(tx_result_callback),
+            pubdata: vec![],
+        }
+    }
+}
+
+// Delegate to ForwardRunningResultKeeper, except for pubdata
+impl<TR: TxResultCallback, T: 'static + Sized> IOResultKeeper<EthereumIOTypesConfig>
+    for ProverInputResultKeeper<TR, T>
+{
+    fn events<'a>(
+        &mut self,
+        iter: impl Iterator<
+            Item = GenericEventContentWithTxRef<'a, MAX_EVENT_TOPICS, EthereumIOTypesConfig>,
+        >,
+    ) {
+        // TODO: delegating here causes an ICE. We reimplement this method.
+        self.forward_running_rk.events = iter
+            .map(|e| GenericEventContent {
+                tx_number: e.tx_number,
+                address: *e.address,
+                topics: e.topics.clone(),
+                data: UsizeAlignedByteBox::from_slice_in(e.data, Global),
+            })
+            .collect();
+    }
+
+    fn logs<'a>(
+        &mut self,
+        iter: impl Iterator<Item = GenericLogContentWithTxRef<'a, EthereumIOTypesConfig>>,
+    ) {
+        self.forward_running_rk.logs(iter)
+    }
+
+    fn storage_diffs(&mut self, iter: impl Iterator<Item = (B160, Bytes32, Bytes32)>) {
+        self.forward_running_rk.storage_diffs(iter)
+    }
+
+    fn new_preimages<'a>(
+        &mut self,
+        iter: impl Iterator<Item = (&'a Bytes32, &'a [u8], PreimageType)>,
+    ) {
+        self.forward_running_rk.new_preimages(iter)
+    }
+
+    fn pubdata(&mut self, value: &[u8]) {
+        self.pubdata.extend_from_slice(value);
+    }
+}
+
+// Delegate to ForwardRunningResultKeeper
+impl<TR: TxResultCallback, T: 'static + Sized> ResultKeeperExt<EthereumIOTypesConfig>
+    for ProverInputResultKeeper<TR, T>
+{
+    type BlockHeader = T;
+
+    fn canonical_frame_receipt(
+        &mut self,
+        encode: impl FnOnce(&mut dyn zk_ee::utils::write_bytes::WriteBytes),
+    ) {
+        self.forward_running_rk.canonical_frame_receipt(encode);
+    }
+
+    fn canonical_frame_fee(&mut self, hash: Bytes32, fee: ObservedFrameFee) {
+        self.forward_running_rk.canonical_frame_fee(hash, fee);
+    }
+
+    fn tx_processed(
+        &mut self,
+        tx_result: Result<
+            TxProcessingOutput,
+            basic_bootloader::bootloader::errors::InvalidTransaction,
+        >,
+    ) {
+        self.forward_running_rk.tx_processed(tx_result)
+    }
+
+    fn block_sealed(&mut self, block_header: Self::BlockHeader) {
+        self.forward_running_rk.block_sealed(block_header)
+    }
+
+    fn record_block_native_used(&mut self, native_used: u64) {
+        self.forward_running_rk
+            .record_block_native_used(native_used)
+    }
+
+    fn record_block_pubdata_used(&mut self, pubdata_used: u64) {
+        self.forward_running_rk
+            .record_block_pubdata_used(pubdata_used)
+    }
+
+    fn get_gas_used(&self) -> u64 {
+        self.forward_running_rk.get_gas_used()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run::test_impl::NoopTxCallback;
+    use basic_bootloader::bootloader::errors::InvalidTransaction;
+
+    #[test]
+    fn frame_receipt_indices_count_original_transaction_attempts() {
+        let mut keeper = ForwardRunningResultKeeper::<_, ()>::new(NoopTxCallback);
+        let success = || TxProcessingOutput {
+            status: true,
+            output: &[],
+            contract_address: None,
+            gas_used: 1,
+            gas_refunded: 0,
+            computational_native_used: 1,
+            native_used: 1,
+            pubdata_used: 0,
+        };
+        keeper.tx_processed(Err(InvalidTransaction::InvalidEncoding));
+        keeper.canonical_frame_receipt(|w| w.write(&[6, 1]));
+        keeper.tx_processed(Ok(success()));
+        keeper.tx_processed(Ok(success()));
+        keeper.tx_processed(Err(InvalidTransaction::InvalidEncoding));
+        keeper.canonical_frame_receipt(|w| w.write(&[6, 2]));
+        keeper.tx_processed(Ok(success()));
+        assert_eq!(keeper.frame_receipts, [(1, vec![6, 1]), (4, vec![6, 2])]);
+        assert_eq!(keeper.tx_results.len(), 5);
     }
 }

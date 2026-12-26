@@ -4,6 +4,22 @@ use core::ops::Range;
 use errors::EvmSubsystemError;
 use native_resource_constants::STEP_NATIVE_COST;
 use ruint::aliases::B160;
+
+// Future instructions must explicitly opt into the verifier's pure context.
+#[cfg(feature = "dev-frame-vm")]
+fn pure_frame_opcode(op: u8) -> bool {
+    matches!(op,
+        0x00..=0x0b | 0x10..=0x1e | 0x20 | 0x34..=0x39 | 0x3d..=0x3e |
+        0x50..=0x53 | 0x56..=0x5b | 0x5e..=0x9f | 0xf3 | 0xfa | 0xfd)
+}
+
+// The v33 ECRECOVER hook evaluates only its input. If EIP-8151 is activated it must
+// be excluded here. Future hooks, including Syscoin system hooks, default to denied.
+#[cfg(feature = "dev-frame-vm")]
+fn pure_precompile(address: u16) -> bool {
+    matches!(address, 0x01..=0x11 | 0x0100)
+}
+use zk_ee::common_structs::system_hooks::HooksStorage;
 use zk_ee::memory::ArrayBuilder;
 use zk_ee::system::tracer::evm_tracer::EvmTracer;
 use zk_ee::system::tracer::Tracer;
@@ -13,6 +29,7 @@ use zk_ee::system::{
     ExecutionEnvironmentPreemptionPoint, ExternalCallRequest, ReturnValues,
 };
 use zk_ee::system::{CallResult, IOSubsystemExt, SystemFunctions};
+use zk_ee::system_log;
 use zk_ee::types_config::SystemIOTypesConfig;
 use zk_ee::utils::cheap_clone::CheapCloneRiscV;
 
@@ -23,13 +40,14 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
     pub fn execute_till_yield_point<'a>(
         &'a mut self,
         system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
         tracer: &mut impl Tracer<S>,
     ) -> Result<ExecutionEnvironmentPreemptionPoint<'a, S>, EvmSubsystemError>
     where
         S::IO: IOSubsystemExt,
     {
         let mut external_call = None;
-        let exit_code = self.run(system, &mut external_call, tracer)?;
+        let exit_code = self.run(system, hooks, &mut external_call, tracer)?;
 
         if let ExitCode::FatalError(e) = exit_code {
             return Err(e);
@@ -103,7 +121,6 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
     #[inline]
     pub(crate) fn get_bytecode_unchecked(&self, offset: usize) -> u8 {
         self.bytecode
-            .as_ref()
             .get(offset)
             .copied()
             .unwrap_or(crate::opcodes::STOP)
@@ -112,9 +129,13 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
     pub fn run(
         &mut self,
         system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
         external_call_dest: &mut Option<EVMCallRequest<S>>,
         tracer: &mut impl Tracer<S>,
-    ) -> Result<ExitCode, EvmSubsystemError> {
+    ) -> Result<ExitCode, EvmSubsystemError>
+    where
+        S::IO: IOSubsystemExt,
+    {
         let mut cycles = 0;
         let result = loop {
             let opcode = self.get_bytecode_unchecked(self.instruction_pointer);
@@ -122,15 +143,11 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             match crate::opcodes::OpCode::try_from_u8(opcode) {
                 Some(op) => {
                     if Self::PRINT_OPCODES {
-                        let _ = system
-                            .get_logger()
-                            .write_fmt(format_args!("Executing {op}"));
+                        system_log!(system, "Executing {op}");
                     }
                 }
                 None => {
-                    let _ = system
-                        .get_logger()
-                        .write_fmt(format_args!("Unknown opcode = 0x{opcode:02x}\n"));
+                    system_log!(system, "Unknown opcode = 0x{opcode:02x}\n");
                 }
             }
 
@@ -140,10 +157,34 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             );
 
             self.instruction_pointer += 1;
+            cycle_marker::opcode_start!();
             let result = self
                 .gas
                 .spend_gas_and_native(0, STEP_NATIVE_COST)
                 .and_then(|_| match opcode {
+                    #[cfg(feature = "dev-frame-vm")]
+                    op if self.is_frame_proof && !pure_frame_opcode(op) => {
+                        Err(EvmError::InvalidOpcode(op).into())
+                    }
+                    #[cfg(feature = "dev-frame-vm")]
+                    op @ (0xaa | 0xb0..=0xb4) => self.frame_opcode(op, system),
+                    #[cfg(feature = "dev-frame-vm")]
+                    opcodes::STATICCALL if self.is_frame_proof => {
+                        use zk_ee::types_config::TryIntoLowAddress;
+                        let target = self
+                            .stack
+                            .peek_n(1)?
+                            .to_b160()
+                            .try_into_low()
+                            .and_then(|address| u16::try_from(address).ok());
+                        if target.is_some_and(|address| {
+                            pure_precompile(address) && hooks.find_call_hook(address).is_some()
+                        }) {
+                            self.static_call(external_call_dest)
+                        } else {
+                            Err(EvmError::InvalidOpcode(opcode).into())
+                        }
+                    }
                     opcodes::CREATE => self.create::<false>(system, external_call_dest, tracer),
                     opcodes::CREATE2 => self.create::<true>(system, external_call_dest, tracer),
                     opcodes::CALL => self.call(external_call_dest),
@@ -154,12 +195,12 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                     opcodes::ADD => self.wrapped_add(),
                     opcodes::MUL => self.wrapping_mul(),
                     opcodes::SUB => self.wrapping_sub(),
-                    opcodes::DIV => self.div(),
-                    opcodes::SDIV => self.sdiv(),
-                    opcodes::MOD => self.rem(),
-                    opcodes::SMOD => self.smod(),
-                    opcodes::ADDMOD => self.addmod(),
-                    opcodes::MULMOD => self.mulmod(),
+                    opcodes::DIV => self.div(system),
+                    opcodes::SDIV => self.sdiv(system),
+                    opcodes::MOD => self.rem(system),
+                    opcodes::SMOD => self.smod(system),
+                    opcodes::ADDMOD => self.addmod(system),
+                    opcodes::MULMOD => self.mulmod(system),
                     opcodes::EXP => self.eval_exp(),
                     opcodes::SIGNEXTEND => self.sign_extend(),
                     opcodes::LT => self.lt(),
@@ -176,6 +217,7 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                     opcodes::SHL => self.shl(),
                     opcodes::SHR => self.shr(),
                     opcodes::SAR => self.sar(),
+                    opcodes::CLZ => self.clz(),
                     opcodes::SHA3 => self.sha3(system),
                     opcodes::ADDRESS => self.address(),
                     opcodes::BALANCE => self.balance(system),
@@ -195,14 +237,14 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                     opcodes::MSIZE => self.msize(),
                     opcodes::JUMPDEST => self.jumpdest(),
                     opcodes::PUSH0 => self.push0(),
-                    opcodes::PUSH1 => self.push::<1>(),
-                    opcodes::PUSH2 => self.push::<2>(),
-                    opcodes::PUSH3 => self.push::<3>(),
-                    opcodes::PUSH4 => self.push::<4>(),
-                    opcodes::PUSH5 => self.push::<5>(),
-                    opcodes::PUSH6 => self.push::<6>(),
-                    opcodes::PUSH7 => self.push::<7>(),
-                    opcodes::PUSH8 => self.push::<8>(),
+                    opcodes::PUSH1 => self.push1(),
+                    opcodes::PUSH2 => self.push2(),
+                    opcodes::PUSH3 => self.push_small::<3>(),
+                    opcodes::PUSH4 => self.push_small::<4>(),
+                    opcodes::PUSH5 => self.push_small::<5>(),
+                    opcodes::PUSH6 => self.push_small::<6>(),
+                    opcodes::PUSH7 => self.push_small::<7>(),
+                    opcodes::PUSH8 => self.push_small::<8>(),
                     opcodes::PUSH9 => self.push::<9>(),
                     opcodes::PUSH10 => self.push::<10>(),
                     opcodes::PUSH11 => self.push::<11>(),
@@ -286,17 +328,20 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                     opcodes::TSTORE => self.tstore(system, tracer),
                     opcodes::MCOPY => self.mcopy(),
                     opcodes::GAS => self.gas(),
-                    opcodes::LOG0 => self.log::<0>(system, tracer),
-                    opcodes::LOG1 => self.log::<1>(system, tracer),
-                    opcodes::LOG2 => self.log::<2>(system, tracer),
-                    opcodes::LOG3 => self.log::<3>(system, tracer),
-                    opcodes::LOG4 => self.log::<4>(system, tracer),
+                    opcodes::LOG0 => self.log::<0>(system, hooks, tracer),
+                    opcodes::LOG1 => self.log::<1>(system, hooks, tracer),
+                    opcodes::LOG2 => self.log::<2>(system, hooks, tracer),
+                    opcodes::LOG3 => self.log::<3>(system, hooks, tracer),
+                    opcodes::LOG4 => self.log::<4>(system, hooks, tracer),
                     opcodes::SELFDESTRUCT => self.selfdestruct(system, tracer),
                     opcodes::CHAINID => self.chainid(system),
                     opcodes::BLOBHASH => self.blobhash(system),
                     opcodes::BLOBBASEFEE => self.blobbasefee(system),
                     x => Err(EvmError::InvalidOpcode(x).into()),
                 });
+            cycle_marker::opcode_end!(
+                crate::opcodes::OPCODE_JUMPMAP[opcode as usize].unwrap_or("UNKNOWN")
+            );
 
             tracer.evm_tracer().after_evm_interpreter_execution_step(
                 opcode,
@@ -314,10 +359,12 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             }
         };
 
-        let _ = system.get_logger().write_fmt(format_args!(
+        system_log!(
+            system,
             "Instructions executed = {}\nFinal instruction result = {:?}\n",
-            cycles, &result
-        ));
+            cycles,
+            &result
+        );
 
         Ok(result)
     }
@@ -338,7 +385,8 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                 return_values.returndata = &self.heap[self.returndata_location.clone()];
             }
             ExitCode::Stop | ExitCode::SelfDestruct | ExitCode::EvmError(_) => (),
-            ExitCode::ExternalCall | ExitCode::FatalError(_) => {
+            ExitCode::FatalError(e) => return Err(e),
+            ExitCode::ExternalCall => {
                 return Err(internal_error!("Invalid exit code passed").into())
             }
         };
@@ -365,7 +413,7 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             let deployed_code = return_values.returndata;
             let mut error_after_constructor = None;
             if deployed_code.len() > MAX_CODE_SIZE {
-                // EIP-158: reject code of length > 24576.
+                // EIP-170: reject code of length > 24576.
                 error_after_constructor = Some(EvmError::CreateContractSizeLimit)
             } else if !deployed_code.is_empty() && deployed_code[0] == 0xEF {
                 // EIP-3541: reject code starting with 0xEF.
@@ -382,12 +430,11 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                         internal_bytecode_hash,
                         observable_bytecode_len,
                     )) => {
-                        // TODO: debug implementation for Bits uses global alloc, which panics in ZKsync OS
-                        #[cfg(not(target_arch = "riscv32"))]
-                        let _ = system.get_logger().write_fmt(format_args!(
+                        system_log!(
+                            system,
                             "Successfully deployed contract at {:?} \n",
                             self.address
-                        ));
+                        );
 
                         tracer.on_bytecode_change(
                             THIS_EE_TYPE,
@@ -435,20 +482,25 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         ))
     }
 
-    pub(crate) fn copy_returndata_to_heap(&mut self, returndata_region: &'ee [u8]) {
-        // NOTE: it's not "returndatacopy", but if there was a "call" that did set up non-empty buffer for returndata,
-        // it'll be automatically copied there
+    pub(crate) fn copy_returndata_to_heap(
+        &mut self,
+        returndata_region: &'ee [u8],
+    ) -> Result<(), ExitCode> {
         if !self.returndata_location.is_empty() {
-            unsafe {
-                let to_copy =
-                    core::cmp::min(returndata_region.len(), self.returndata_location.len());
-                let src = returndata_region.as_ptr();
-                let dst = self.heap.as_mut_ptr().add(self.returndata_location.start);
-                core::ptr::copy_nonoverlapping(src, dst, to_copy);
+            let to_copy = core::cmp::min(returndata_region.len(), self.returndata_location.len());
+            if to_copy > 0 {
+                let (_, native_cost) = gas::gas_utils::copy_cost(to_copy as u64)?;
+                self.gas.spend_gas_and_native(0, native_cost)?;
+                unsafe {
+                    let src = returndata_region.as_ptr();
+                    let dst = self.heap.as_mut_ptr().add(self.returndata_location.start);
+                    core::ptr::copy_nonoverlapping(src, dst, to_copy);
+                }
             }
         }
 
         self.returndata = returndata_region;
+        Ok(())
     }
 
     pub fn derive_address_for_deployment_create(
@@ -456,7 +508,8 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         deployer_address: &<S::IOTypes as SystemIOTypesConfig>::Address,
         deployer_nonce: u64,
     ) -> Result<<S::IOTypes as SystemIOTypesConfig>::Address, EvmSubsystemError> {
-        use crypto::sha3::{Digest, Keccak256};
+        use crypto::sha3::Keccak256;
+        use crypto::MiniDigest;
         let mut buffer = [0u8; crate::utils::MAX_CREATE_RLP_ENCODING_LEN];
         let encoding_it = crate::utils::create_quasi_rlp(deployer_address, deployer_nonce);
         let encoding_len = ExactSizeIterator::len(&encoding_it);
@@ -464,7 +517,6 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             *dst = src;
         }
         let new_address = Keccak256::digest(&buffer[..encoding_len]);
-        #[allow(deprecated)]
         let new_address =
             B160::try_from_be_slice(&new_address.as_slice()[12..]).expect("must create address");
 
@@ -478,7 +530,8 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         deployer_address: &<S::IOTypes as SystemIOTypesConfig>::Address,
         deployment_code: &[u8],
     ) -> Result<<S::IOTypes as SystemIOTypesConfig>::Address, EvmSubsystemError> {
-        use crypto::sha3::{Digest, Keccak256};
+        use crypto::sha3::Keccak256;
+        use crypto::MiniDigest;
         // we need to compute address based on the hash of the code and salt
         let mut initcode_hash = ArrayBuilder::default();
         resources
@@ -503,13 +556,11 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         let mut create2_buffer = [0xffu8; 1 + 20 + 32 + 32];
         create2_buffer[1..(1 + 20)]
             .copy_from_slice(&deployer_address.to_be_bytes::<{ B160::BYTES }>());
-        create2_buffer[(1 + 20)..(1 + 20 + 32)]
-            .copy_from_slice(&salt.to_be_bytes::<{ U256::BYTES }>());
+        create2_buffer[(1 + 20)..(1 + 20 + 32)].copy_from_slice(&salt.to_be_bytes());
         create2_buffer[(1 + 20 + 32)..(1 + 20 + 32 + 32)]
             .copy_from_slice(initcode_hash.as_u8_array_ref());
 
         let new_address = Keccak256::digest(&create2_buffer);
-        #[allow(deprecated)]
         let new_address =
             B160::try_from_be_slice(&new_address.as_slice()[12..]).expect("must create address");
 

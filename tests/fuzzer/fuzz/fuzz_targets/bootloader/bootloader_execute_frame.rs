@@ -1,13 +1,13 @@
 #![no_main]
 #![feature(allocator_api)]
 #![allow(incomplete_features)]
-#![feature(generic_const_exprs)]
+
 
 use arbitrary::Arbitrary;
 use basic_bootloader::bootloader::supported_ees::SupportedEEVMState;
 use libfuzzer_sys::fuzz_target;
 use rig::forward_system::run::test_impl::{InMemoryPreimageSource, InMemoryTree};
-use rig::forward_system::system::system::ForwardRunningSystem;
+use rig::forward_system::system::system_types::ForwardRunningSystem;
 use rig::ruint::aliases::{B160, U256};
 use zk_ee::common_structs::CalleeAccountProperties;
 use zk_ee::memory::slice_vec::SliceVec;
@@ -49,9 +49,6 @@ fn fuzz(input: FuzzInput) {
     let mut system =
         System::<ForwardRunningSystem>::init_from_metadata_and_oracle(metadata, oracle)
             .expect("Failed to initialize the mock system");
-
-    // wrap calldata
-    let calldata = input.raw_calldata;
 
     let mut bytecode = Vec::<u8>::new();
     bytecode.push(0x7f); // PUSH32
@@ -120,9 +117,14 @@ fn fuzz(input: FuzzInput) {
     ) else {
         return;
     };
+    let mut hooks_storage = zk_ee::common_structs::system_hooks::HooksStorage::<
+        ForwardRunningSystem,
+        _,
+    >::new_in(system.get_allocator());
 
     let _ = vm_state.start_executing_frame(
         &mut system,
+        &mut hooks_storage,
         ee_launch_params,
         heap,
         &mut NopTracer::default(),
@@ -131,13 +133,6 @@ fn fuzz(input: FuzzInput) {
     let Ok(_) = system.finish_global_frame(None) else {
         return;
     };
-
-    system.finish(
-        Bytes32::default(),
-        Bytes32::default(),
-        Bytes32::default(),
-        &mut NopResultKeeper,
-    );
 }
 
 fuzz_target!(|input: FuzzInput| {

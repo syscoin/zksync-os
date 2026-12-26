@@ -4,9 +4,10 @@ use core::hint::unreachable_unchecked;
 use gas_constants::{CALL_STIPEND, INITCODE_WORD_COST, SHA3WORD};
 
 use native_resource_constants::*;
-use zk_ee::storage_types::MAX_EVENT_TOPICS;
+use zk_ee::common_structs::system_hooks::HooksStorage;
 use zk_ee::system::tracer::evm_tracer::EvmTracer;
 use zk_ee::system::tracer::Tracer;
+use zk_ee::system::MAX_EVENT_TOPICS;
 use zk_ee::{system::*, wrap_error};
 
 use super::*;
@@ -15,13 +16,14 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
     pub fn balance(&mut self, system: &mut System<S>) -> InstructionResult {
         self.gas.spend_gas_and_native(0, BALANCE_NATIVE_COST)?;
         let stack_top = self.stack.top_mut()?;
-        let address = u256_to_b160(stack_top);
+        let address = stack_top.to_b160();
         let value = system.io.get_nominal_token_balance(
             THIS_EE_TYPE,
             self.gas.resources_mut(),
             &address,
         )?;
-        *stack_top = value;
+        // value is NominalTokenValue = ruint::aliases::U256, convert to u256::U256
+        *stack_top = U256::from(value);
         Ok(())
     }
 
@@ -31,39 +33,49 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             system
                 .io
                 .get_selfbalance(THIS_EE_TYPE, self.gas.resources_mut(), &self.address)?;
+        // value is NominalTokenValue = ruint::aliases::U256, convert to u256::U256
+        let value = U256::from(value);
         self.stack.push(&value)
     }
 
     pub fn extcodesize(&mut self, system: &mut System<S>) -> InstructionResult {
+        #[cfg(feature = "dev-frame-vm")]
+        if system.frame_transaction.is_some() {
+            self.gas.spend_gas(gas_constants::WARM_STORAGE_READ_COST)?;
+        }
         self.gas.spend_gas_and_native(0, EXTCODESIZE_NATIVE_COST)?;
         let stack_top = self.stack.top_mut()?;
-        let address = u256_to_b160(stack_top);
+        let address = stack_top.to_b160();
         let value = system.io.get_observable_bytecode_size(
             THIS_EE_TYPE,
             self.gas.resources_mut(),
             &address,
         )?;
-        *stack_top = U256::from(value);
+        *stack_top = U256::from(value as u64);
         Ok(())
     }
 
     pub fn extcodehash(&mut self, system: &mut System<S>) -> InstructionResult {
         self.gas.spend_gas_and_native(0, EXTCODEHASH_NATIVE_COST)?;
         let stack_top = self.stack.top_mut()?;
-        let address = u256_to_b160(stack_top);
+        let address = stack_top.to_b160();
         let value = system.io.get_observable_bytecode_hash(
             THIS_EE_TYPE,
             self.gas.resources_mut(),
             &address,
         )?;
 
-        *stack_top = value.into_u256_be();
+        *stack_top = U256::from_be_bytes(value.as_u8_array_ref());
         Ok(())
     }
 
     pub fn extcodecopy(&mut self, system: &mut System<S>) -> InstructionResult {
+        #[cfg(feature = "dev-frame-vm")]
+        if system.frame_transaction.is_some() {
+            self.gas.spend_gas(gas_constants::WARM_STORAGE_READ_COST)?;
+        }
         let (address, memory_offset, source_offset, len) = self.stack.pop_4()?;
-        let address = u256_to_b160(address);
+        let address = address.to_b160();
         // first deal with locals memory
         let (memory_offset, len) =
             Self::cast_offset_and_len(&memory_offset, &len, EvmError::InvalidOperandOOG.into())?;
@@ -77,22 +89,27 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
                 .get_observable_bytecode(THIS_EE_TYPE, self.gas.resources_mut(), &address)?;
 
         // now follow logic of calldatacopy
-        let source = u256_try_to_usize(&source_offset)
+        let source = &source_offset
+            .try_to_usize()
             .and_then(|offset| bytecode.get(offset..))
             .unwrap_or(&[]);
 
         // Charge for copy cost
         let (gas_cost, native_cost) = gas_utils::copy_cost(len as u64)?;
-        self.gas
-            .spend_gas_and_native(gas_cost, native_cost + EXTCODECOPY_NATIVE_COST)?;
+        let native_cost = native_cost
+            .checked_add(EXTCODECOPY_NATIVE_COST)
+            .ok_or(EvmError::OutOfGas)?;
+        self.gas.spend_gas_and_native(gas_cost, native_cost)?;
 
         copy_and_zeropad_nonoverlapping(source, &mut self.heap[memory_offset..memory_offset + len]);
 
         if Self::PRINT_OPCODES {
             use core::fmt::Write;
-            let _ = system.get_logger().write_fmt(format_args!(
+            use zk_ee::system_log;
+            system_log!(
+                system,
                 " len {len}, source offset: {source_offset:?}, dest offset {memory_offset}"
-            ));
+            );
         }
 
         Ok(())
@@ -105,7 +122,9 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
     ) -> InstructionResult {
         self.gas.spend_gas_and_native(0, SLOAD_NATIVE_COST)?;
         let stack_head = self.stack.top_mut()?;
-        let key = Bytes32::from_u256_be(stack_head);
+        let mut key_buf = [0u8; 32];
+        stack_head.write_be_bytes_into(&mut key_buf);
+        let key = Bytes32::from_array(key_buf);
         let value = system.io.storage_read::<false>(
             THIS_EE_TYPE,
             self.gas.resources_mut(),
@@ -113,7 +132,7 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             &key,
         )?;
 
-        *stack_head = value.into_u256_be();
+        *stack_head = U256::from_be_bytes(value.as_u8_array_ref());
 
         tracer.on_storage_read(THIS_EE_TYPE, false, self.address, key, value);
 
@@ -127,7 +146,9 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
     ) -> InstructionResult {
         self.gas.spend_gas_and_native(0, TLOAD_NATIVE_COST)?;
         let stack_head = self.stack.top_mut()?;
-        let key = Bytes32::from_u256_be(stack_head);
+        let mut key_buf = [0u8; 32];
+        stack_head.write_be_bytes_into(&mut key_buf);
+        let key = Bytes32::from_array(key_buf);
         let value = system.io.storage_read::<true>(
             THIS_EE_TYPE,
             self.gas.resources_mut(),
@@ -135,7 +156,7 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             &key,
         )?;
 
-        *stack_head = value.into_u256_be();
+        *stack_head = U256::from_be_bytes(value.as_u8_array_ref());
 
         tracer.on_storage_read(THIS_EE_TYPE, true, self.address, key, value);
 
@@ -155,9 +176,34 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             return Err(EvmError::InvalidOperandOOG.into());
         }
         let (index, value) = self.stack.pop_2()?;
-        let index = Bytes32::from_u256_be(index);
-        let value = Bytes32::from_u256_be(value);
+        let mut index_buf = [0u8; 32];
+        index.write_be_bytes_into(&mut index_buf);
+        let index = Bytes32::from_array(index_buf);
+        let mut value_buf = [0u8; 32];
+        value.write_be_bytes_into(&mut value_buf);
+        let value = Bytes32::from_array(value_buf);
 
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(ctx) = system.frame_transaction.as_mut() {
+            let change = system.io.storage_write_with_profile::<false, true>(
+                THIS_EE_TYPE,
+                self.gas.resources_mut(),
+                &self.address,
+                &index,
+                &value,
+            )?;
+            if !ctx.storage.apply(
+                ctx.current,
+                &mut ctx.authority,
+                (self.address, index),
+                change,
+            ) {
+                // The EVM exceptional halt reverts the preceding cache write and refund too.
+                return Err(EvmError::OutOfGas.into());
+            }
+            tracer.on_storage_write(THIS_EE_TYPE, false, self.address, index, value);
+            return Ok(());
+        }
         system.io.storage_write::<false>(
             THIS_EE_TYPE,
             self.gas.resources_mut(),
@@ -171,10 +217,14 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         // This is an example of what would need to be done with tracing
         if Self::PRINT_OPCODES {
             use core::fmt::Write;
-            let _ = system.get_logger().write_fmt(format_args!(
+            use zk_ee::system_log;
+            system_log!(
+                system,
                 " address {:?}, key {:?}, value {:?}",
-                &self.address, &index, &value
-            ));
+                &self.address,
+                &index,
+                &value
+            );
         }
 
         Ok(())
@@ -190,8 +240,12 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             return Err(EvmError::StateChangeDuringStaticCall.into());
         }
         let (index, value) = self.stack.pop_2()?;
-        let index = Bytes32::from_u256_be(index);
-        let value = Bytes32::from_u256_be(value);
+        let mut index_buf = [0u8; 32];
+        index.write_be_bytes_into(&mut index_buf);
+        let index = Bytes32::from_array(index_buf);
+        let mut value_buf = [0u8; 32];
+        value.write_be_bytes_into(&mut value_buf);
+        let value = Bytes32::from_array(value_buf);
         system.io.storage_write::<true>(
             THIS_EE_TYPE,
             self.gas.resources_mut(),
@@ -208,6 +262,7 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
     pub fn log<const N: usize>(
         &mut self,
         system: &mut System<S>,
+        hooks: &mut HooksStorage<S, S::Allocator>,
         tracer: &mut impl Tracer<S>,
     ) -> InstructionResult {
         assert!(N <= MAX_EVENT_TOPICS);
@@ -222,7 +277,10 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             Self::cast_offset_and_len(&mem_offset, &len, EvmError::InvalidOperandOOG.into())?;
         let mut topics: arrayvec::ArrayVec<Bytes32, 4> = arrayvec::ArrayVec::new();
         for _ in 0..N {
-            topics.push(Bytes32::from_u256_be(self.stack.pop_1()?));
+            let topic_val = self.stack.pop_1()?;
+            let mut buf = [0u8; 32];
+            topic_val.write_be_bytes_into(&mut buf);
+            topics.push(Bytes32::from_array(buf));
         }
 
         // resize memory
@@ -231,7 +289,8 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
 
         tracer.on_event(THIS_EE_TYPE, &self.address, &topics, data);
 
-        system.io.emit_event(
+        system.emit_event(
+            hooks,
             ExecutionEnvironmentType::EVM,
             self.gas.resources_mut(),
             &self.address,
@@ -240,6 +299,22 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         )?;
 
         Ok(())
+    }
+
+    // SYSCOIN: ordinary calls keep the legacy NEWACCOUNT surcharge even
+    // when the binary also supports canonical Frame transactions.
+    fn charge_selfdestruct_beneficiary(&mut self, _system: &mut System<S>) -> InstructionResult {
+        #[cfg(feature = "dev-frame-vm")]
+        if let Some(ctx) = _system.frame_transaction.as_mut() {
+            self.gas.spend_gas(gas_constants::CALLVALUE)?;
+            ctx.authority.state_gas_left = ctx
+                .authority
+                .state_gas_left
+                .checked_sub(gas_constants::FRAME_NEW_ACCOUNT_STATE_GAS)
+                .ok_or(EvmError::OutOfGas)?;
+            return Ok(());
+        }
+        self.gas.spend_gas(gas_constants::NEWACCOUNT)
     }
 
     pub fn selfdestruct(
@@ -254,18 +329,35 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
             return Err(EvmError::StateChangeDuringStaticCall.into());
         }
 
-        let beneficiary = u256_to_b160(self.stack.pop_1()?);
+        let beneficiary = self.stack.pop_1()?.to_b160();
 
-        let amount_transferred = system
+        let DeconstructionOutcome {
+            amount_transferred,
+            created_beneficiary,
+        } = system
             .io
             .mark_for_deconstruction(
                 THIS_EE_TYPE,
                 self.gas.resources_mut(),
                 &self.address,
                 &beneficiary,
-                self.is_constructor,
             )
             .map_err(wrap_error!())?;
+
+        // SYSCOIN: both charges are inside the transfer's rollback boundary.
+        if created_beneficiary {
+            self.charge_selfdestruct_beneficiary(system)?;
+        }
+
+        // SYSCOIN: a failed beneficiary charge or a later atomic revert must
+        // leave no transfer in the receipt.
+        #[cfg(feature = "dev-frame-vm")]
+        system.emit_frame_transfer(
+            self.gas.resources_mut(),
+            &self.address,
+            &beneficiary,
+            &amount_transferred,
+        )?;
 
         tracer.evm_tracer().on_selfdestruct(
             beneficiary,
@@ -282,8 +374,16 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         external_call_dest: &mut Option<EVMCallRequest<S>>,
         tracer: &mut impl Tracer<S>,
     ) -> InstructionResult {
+        let create_access = gas_constants::CREATE;
+        #[cfg(feature = "dev-frame-vm")]
+        let create_access = if system.frame_transaction.is_some() {
+            // New account state and runtime code are charged separately in the constructor.
+            12_000
+        } else {
+            create_access
+        };
         self.gas.spend_gas_and_native(
-            gas_constants::CREATE,
+            create_access,
             if IS_CREATE2 {
                 native_resource_constants::CREATE2_NATIVE_COST
             } else {
@@ -297,7 +397,7 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         self.clear_last_returndata();
 
         let (value, code_offset, len) = self.stack.pop_3()?;
-        let value = *value;
+        let value: ruint::aliases::U256 = ruint::aliases::U256::from_limbs(*value.as_limbs());
 
         let (code_offset, len) =
             Self::cast_offset_and_len(code_offset, len, EvmError::InvalidOperandOOG.into())?;
@@ -315,7 +415,7 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         } else {
             INITCODE_WORD_COST
         };
-        let initcode_cost = cost_per_word * ((len as u64).next_multiple_of(32) / 32);
+        let initcode_cost = cost_per_word * (len as u64).div_ceil(32);
         self.gas.spend_gas(initcode_cost)?;
         let end = code_offset + len; // can not overflow as we resized heap above using same values
 
@@ -402,23 +502,25 @@ impl<'ee, S: EthereumLikeTypes> Interpreter<'ee, S> {
         self.clear_last_returndata();
         // TODO optimize stack operations
         let (gas_to_pass, to) = self.stack.pop_2()?;
-        let to = u256_to_b160(to);
-        let gas_to_pass = u256_to_u64_saturated(&gas_to_pass);
+        let to = to.to_b160();
+        let gas_to_pass = &gas_to_pass.to_u64_saturated();
 
-        let value = match scheme {
+        let value: ruint::aliases::U256 = match scheme {
             CallScheme::CallCode => {
                 let value = self.stack.pop_1()?;
-                *value
+                ruint::aliases::U256::from_limbs(*value.as_limbs())
             }
             CallScheme::Call => {
                 let value = self.stack.pop_1()?;
-                if self.is_static && *value != U256::ZERO {
+                if self.is_static && !value.is_zero() {
                     return Err(EvmError::CallNotAllowedInsideStatic.into());
                 }
-                *value
+                ruint::aliases::U256::from_limbs(*value.as_limbs())
             }
-            CallScheme::DelegateCall => self.call_value,
-            CallScheme::StaticCall => U256::ZERO,
+            CallScheme::DelegateCall => {
+                ruint::aliases::U256::from_limbs(*self.call_value.as_limbs())
+            }
+            CallScheme::StaticCall => ruint::aliases::U256::ZERO,
         };
 
         let (in_offset, in_len, out_offset, out_len) = self.stack.pop_4()?;

@@ -17,14 +17,13 @@ use evm_interpreter::{opcodes::OpCode, ERGS_PER_GAS};
 use ruint::aliases::U256;
 use zk_ee::{
     system::{
-        evm::{EvmFrameInterface, EvmStackInterface},
+        evm::{EvmError, EvmFrameInterface, EvmStackInterface},
         tracer::{evm_tracer::EvmTracer, Tracer},
         CallResult, EthereumLikeTypes, ExecutionEnvironmentLaunchParams, Resources, SystemTypes,
     },
     types_config::SystemIOTypesConfig,
     utils::Bytes32,
 };
-use zksync_os_evm_errors::EvmError;
 
 #[derive(Default, Debug)]
 #[allow(dead_code)]
@@ -155,7 +154,15 @@ impl<S: EthereumLikeTypes> EvmTracer<S> for EvmOpcodesLogger<S> {
         };
 
         let stack = if self.enable_stack {
-            Some(interpreter_state.stack().to_slice().to_vec())
+            // Convert from u256::U256 to ruint::aliases::U256
+            Some(
+                interpreter_state
+                    .stack()
+                    .to_slice()
+                    .iter()
+                    .map(|v| -> U256 { v.clone().into() })
+                    .collect(),
+            )
         } else {
             None
         };
@@ -322,11 +329,9 @@ impl<S: EthereumLikeTypes> Tracer<S> for EvmOpcodesLogger<S> {
             // Something terrible happened (fatal error)
         }
 
-        if let Some((_, _)) = self.pending_call_opcodes.remove(&self.current_call_depth) {
-            // Looks like call frame finished immediately after call-like opcode
-            // Should not happen since even out-of-bounds execution is interpreted as STOP opcode
-            unreachable!();
-        }
+        // Note: pending_call_opcodes entry may exist here for pseudo-frames
+        // (pre-check failures in before_reading_callee). We intentionally leave it
+        // for the parent frame's next before_evm_interpreter_execution_step to consume.
 
         self.current_call_depth -= 1;
 

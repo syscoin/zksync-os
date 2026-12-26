@@ -1,10 +1,11 @@
 // Includes code adapted from https://github.com/bluealloy/revm/blob/fb80087996dfbd6c74eaf308538cfa707ecb763c/crates/context/interface/src/result.rs
 
 use crate::run::convert::IntoInterface;
+use crate::run::convert_alloy::IntoAlloy;
 use crate::run::result_keeper::ForwardRunningResultKeeper;
 use crate::run::TxResultCallback;
-use alloy::primitives::Address;
-pub use basic_bootloader::bootloader::block_header::BlockHeader;
+use alloy::consensus::{Header, Sealed};
+use alloy::primitives::{Address, B256};
 use ruint::aliases::B160;
 use std::collections::HashMap;
 use zk_ee::common_structs::{derive_flat_storage_key, GenericLogContent, PreimageType};
@@ -21,8 +22,9 @@ use basic_system::system_implementation::flat_storage_model::{
     AccountProperties, ACCOUNT_PROPERTIES_STORAGE_ADDRESS,
 };
 use zk_ee::types_config::EthereumIOTypesConfig;
-pub use zksync_os_interface::types::BlockOutput;
 use zksync_os_interface::types::L2ToL1LogWithPreimage;
+
+use super::result_keeper::ProverInputResultKeeper;
 
 pub type TxResult = Result<TxOutput, InvalidTransaction>;
 
@@ -36,28 +38,55 @@ impl StorageWriteExt for StorageWrite {
     fn new(address: B160, key: Bytes32, value: Bytes32) -> StorageWrite {
         let flat_key = derive_flat_storage_key(&address, &key);
         StorageWrite {
-            key: flat_key.as_u8_array().into(),
-            value: value.as_u8_array().into(),
-            account: address.to_be_bytes().into(),
-            account_key: key.as_u8_array().into(),
+            key: flat_key.into_alloy(),
+            value: value.into_alloy(),
+            account: address.into_alloy(),
+            account_key: key.into_alloy(),
         }
     }
 }
 
-impl<TR: TxResultCallback> From<ForwardRunningResultKeeper<TR>> for BlockOutput {
-    fn from(value: ForwardRunningResultKeeper<TR>) -> Self {
+#[derive(Debug, Clone)]
+pub struct BlockOutput {
+    pub header: Sealed<Header>,
+    /// Original attempt index, canonical transaction hash and actual fee.
+    /// Present only for included canonical Frame transactions. Not serialized
+    /// into receipts, DA, or the prover statement.
+    pub frame_fee_payments: Vec<(
+        usize,
+        B256,
+        basic_bootloader::bootloader::block_flow::zk::receipt::frame::ObservedFrameFee,
+    )>,
+    pub tx_results: Vec<Result<TxOutput, InvalidTransaction>>,
+    pub storage_writes: Vec<StorageWrite>,
+    pub account_diffs: Vec<AccountDiff>,
+    pub published_preimages: Vec<(B256, Vec<u8>)>,
+    pub pubdata_used: u64,
+    pub computational_native_used: u64,
+}
+
+impl<TR: TxResultCallback>
+    From<ForwardRunningResultKeeper<TR, basic_bootloader::bootloader::block_header::BlockHeader>>
+    for BlockOutput
+{
+    fn from(
+        value: ForwardRunningResultKeeper<
+            TR,
+            basic_bootloader::bootloader::block_header::BlockHeader,
+        >,
+    ) -> Self {
         let ForwardRunningResultKeeper {
             block_header,
+            frame_fee_payments,
             events,
             logs,
             storage_writes,
             tx_results,
             new_preimages,
-            pubdata,
+            block_computational_native_used,
+            block_pubdata_used,
             ..
         } = value;
-
-        let mut block_computaional_native_used = 0;
 
         // We cannot simply use `enumerate` here, because some transactions can be invalid
         // Invalid transactions are not counted in the tx_number for events/logs, so we need
@@ -69,18 +98,16 @@ impl<TR: TxResultCallback> From<ForwardRunningResultKeeper<TR>> for BlockOutput 
                 result
                     .map(|output| {
                         let execution_result = if output.status {
-                            ExecutionResult::Success(if output.contract_address.is_some() {
-                                ExecutionOutput::Create(
-                                    output.output,
-                                    output.contract_address.unwrap(),
-                                )
-                            } else {
-                                ExecutionOutput::Call(output.output)
-                            })
+                            ExecutionResult::Success(
+                                if let Some(contract_address) = output.contract_address {
+                                    ExecutionOutput::Create(output.output, contract_address)
+                                } else {
+                                    ExecutionOutput::Call(output.output)
+                                },
+                            )
                         } else {
                             ExecutionResult::Revert(output.output)
                         };
-                        block_computaional_native_used += output.computational_native_used;
                         let o = TxOutput {
                             gas_used: output.gas_used,
                             gas_refunded: output.gas_refunded,
@@ -125,18 +152,30 @@ impl<TR: TxResultCallback> From<ForwardRunningResultKeeper<TR>> for BlockOutput 
             .collect();
         let published_preimages = new_preimages
             .into_iter()
-            .map(|(hash, data, _)| (hash.as_u8_array().into(), data))
+            .map(|(hash, data, _)| (hash.into_alloy(), data))
             .collect();
 
         Self {
             header: block_header.unwrap().into_interface(),
+            frame_fee_payments,
             tx_results,
             storage_writes,
             account_diffs,
             published_preimages,
-            pubdata,
-            computaional_native_used: block_computaional_native_used,
+            pubdata_used: block_pubdata_used,
+            computational_native_used: block_computational_native_used,
         }
+    }
+}
+
+impl<TR: TxResultCallback>
+    From<ProverInputResultKeeper<TR, basic_bootloader::bootloader::block_header::BlockHeader>>
+    for BlockOutput
+{
+    fn from(
+        value: ProverInputResultKeeper<TR, basic_bootloader::bootloader::block_header::BlockHeader>,
+    ) -> Self {
+        BlockOutput::from(value.forward_running_rk)
     }
 }
 
@@ -176,7 +215,7 @@ pub fn extract_account_diffs(
                     address: Address::from_slice(&key.as_u8_array_ref()[12..]),
                     nonce: properties.nonce,
                     balance: properties.balance,
-                    bytecode_hash: properties.bytecode_hash.as_u8_array().into(),
+                    bytecode_hash: properties.bytecode_hash.into_alloy(),
                 });
             } else {
                 unreachable!();
@@ -195,6 +234,7 @@ fn parse_l2_to_l1_log_w_preimages(
     let preimage = match &value.data {
         GenericLogContentData::UserMsg(UserMsgData { data, .. }) => Some(data.as_slice().to_vec()),
         GenericLogContentData::L1TxLog(_) => None,
+        GenericLogContentData::InteropCommitmentLeaf(_) => None,
     };
     let log: zk_ee::common_structs::L2ToL1Log = value.into();
     let log = log.into_interface();

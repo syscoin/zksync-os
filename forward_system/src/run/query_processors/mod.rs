@@ -1,4 +1,3 @@
-use oracle_provider::MemorySource;
 use oracle_provider::OracleQueryProcessor;
 use serde::{Deserialize, Serialize};
 use zk_ee::oracle::usize_serialization::dyn_usize_iterator::DynUsizeIterator;
@@ -8,17 +7,30 @@ use zk_ee::oracle::usize_serialization::{UsizeDeserializable, UsizeSerializable}
 // Each processor handles specific types of oracle queries.
 
 mod block_metadata;
+mod chain_config;
 mod da_commitment_scheme;
+mod ethereum_cl;
+mod ethereum_header;
+mod ethereum_initial_account_state;
+mod ethereum_initial_storage_slot_value;
+#[cfg(feature = "fri_precompile")]
+mod fri_proof;
 mod generic_preimage;
 mod read_storage;
 mod read_tree;
-mod simple_storage_map;
 mod tx_data;
 mod uart_print;
 mod zk_proof_data;
 
 pub use self::block_metadata::BlockMetadataResponder;
+pub use self::chain_config::ChainConfigResponder;
 pub use self::da_commitment_scheme::DACommitmentSchemeResponder;
+pub use self::ethereum_cl::EthereumCLResponder;
+pub use self::ethereum_header::EthereumTargetBlockHeaderResponder;
+pub use self::ethereum_initial_account_state::InMemoryEthereumInitialAccountStateResponder;
+pub use self::ethereum_initial_storage_slot_value::InMemoryEthereumInitialStorageSlotValueResponder;
+#[cfg(feature = "fri_precompile")]
+pub use self::fri_proof::{FriProofResponder, FriVerifierArtifacts};
 pub use self::generic_preimage::GenericPreimageResponder;
 pub use self::read_storage::ReadStorageResponder;
 pub use self::read_tree::ReadTreeResponder;
@@ -38,6 +50,7 @@ pub struct ForwardRunningOracleDump<
 > {
     pub zk_proof_data_responder: ZKProofDataResponder,
     pub da_commitment_scheme_responder: DACommitmentSchemeResponder,
+    pub chain_config_responder: ChainConfigResponder,
     pub block_metadata_responder: BlockMetadataResponder,
     /// Handles storage tree read operations and Merkle proofs
     pub tree_responder: ReadTreeResponder<T>,
