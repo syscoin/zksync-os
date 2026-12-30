@@ -7,6 +7,8 @@ pub const APPROVE_PAYMENT: u8 = 0x01;
 pub const APPROVE_EXECUTION: u8 = 0x02;
 pub const APPROVE_SCOPE_MASK: u8 = APPROVE_EXECUTION | APPROVE_PAYMENT;
 pub const ATOMIC_BATCH: u8 = 0x04;
+/// Syscoin extension requiring an external SENDER call to return canonical ABI true.
+pub const REQUIRE_TRUE: u8 = 0x08;
 pub const EXPIRY_VERIFIER: [u8; 20] = [
     0x81, 0x41, 0x3f, 0x0c, 0xf1, 0x2e, 0x9b, 0x6a, 0x49, 0xb1, 0xd0, 0x43, 0x9e, 0x08, 0x1c, 0x57,
     0x7d, 0x57, 0xff, 0xff,
@@ -69,7 +71,14 @@ impl<'a> FrameTransaction<'a> {
             if frame.mode != FrameMode::Sender && frame.value != U256::ZERO {
                 return Err(ValidationError::ValueOutsideSender);
             }
-            if frame.flags & !(APPROVE_SCOPE_MASK | ATOMIC_BATCH) != 0 {
+            if frame.flags & !(APPROVE_SCOPE_MASK | ATOMIC_BATCH | REQUIRE_TRUE) != 0
+                || (frame.flags & REQUIRE_TRUE != 0
+                    && (frame.mode != FrameMode::Sender
+                        || frame
+                            .target
+                            .is_none_or(|target| target == self.header().sender)
+                        || frame.flags & APPROVE_SCOPE_MASK != 0))
+            {
                 return Err(ValidationError::Flags);
             }
             if frame.flags & APPROVE_EXECUTION != 0

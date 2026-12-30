@@ -245,6 +245,57 @@ mod static_validity {
     }
 
     #[test]
+    fn require_true_is_signed_and_only_valid_for_external_sender_calls() {
+        assert_eq!(REQUIRE_TRUE, 0x08);
+        let plain = Case {
+            mode: 2,
+            target: &[0x22; 20],
+            value: 7,
+            ..Case::default()
+        };
+        let checked = Case {
+            flags: REQUIRE_TRUE,
+            ..plain
+        };
+        assert_eq!(validate(&[checked]).unwrap(), validate(&[plain]).unwrap());
+        for flags in (0..=u8::MAX).filter(|f| f & REQUIRE_TRUE != 0) {
+            assert_eq!(
+                validate(&[Case { flags, ..checked }, plain]).is_ok(),
+                matches!(flags, 0x08 | 0x0c),
+                "flags={flags:#x}"
+            );
+        }
+        for flags in [REQUIRE_TRUE, REQUIRE_TRUE | ATOMIC_BATCH] {
+            let checked = Case {
+                flags,
+                value: 0,
+                ..checked
+            };
+            for target in [&[][..], &[0x11; 20]] {
+                assert_eq!(
+                    validate(&[Case { target, ..checked }, plain]),
+                    Err(ValidationError::Flags)
+                );
+            }
+            for mode in [0, 1, 3] {
+                let other = Case {
+                    mode,
+                    data: &[1; 64],
+                    ..checked
+                };
+                assert_eq!(validate(&[other, plain]), Err(ValidationError::Flags));
+            }
+        }
+        let raw = wrap(&[plain.encode()]);
+        let checked_raw = wrap(&[checked.encode()]);
+        let tx = FrameTransaction::decode(&raw).unwrap();
+        let checked_tx = FrameTransaction::decode(&checked_raw).unwrap();
+        assert_ne!(checked_tx.signature_hash(), tx.signature_hash());
+        assert_ne!(checked_tx.transaction_hash(), tx.transaction_hash());
+        assert_eq!(checked_tx.witness_hash(), tx.witness_hash());
+    }
+
+    #[test]
     fn common_bogota_frame_and_expiry_constraints() {
         // Corresponding EEST cases: ethereum/execution-specs 4e1f4b2e,
         // tests/bogota/eip8141_frame_transactions/test_static_validity.py.

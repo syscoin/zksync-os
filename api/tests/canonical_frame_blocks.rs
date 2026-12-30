@@ -355,6 +355,21 @@ fn run(reference: &str) {
             EncodedTx::Rlp(bad, from),
             EncodedTx::Rlp(raw.clone(), Address::ZERO),
         ];
+        #[cfg(feature = "zksys-5757")]
+        {
+            use basic_bootloader::bootloader::transaction::rlp_encoded::frame_wire::constraints::REQUIRE_TRUE;
+            // Toggle only the final SENDER flag. Both RLP encodings are one byte,
+            // directly before the target's 0x94 prefix. The proof must no longer pass.
+            let target = tx.frames().last().unwrap().target.unwrap();
+            let offset = target.as_ptr() as usize - raw.as_ptr() as usize - 2;
+            assert_eq!(&raw[offset..offset + 2], &[0x80, 0x94]);
+            let mut changed = raw.clone();
+            changed[offset] = REQUIRE_TRUE;
+            let altered = FrameTransaction::decode(&changed).unwrap();
+            altered.validate_static().unwrap();
+            assert_ne!(altered.signature_hash(), tx.signature_hash());
+            transactions.push(EncodedTx::Rlp(changed, from));
+        }
         if let Some(replay) = prior.take() {
             transactions.push(EncodedTx::Rlp(replay, from));
         }

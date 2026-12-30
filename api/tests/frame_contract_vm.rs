@@ -7,7 +7,10 @@ use basic_bootloader::bootloader::{
     block_flow::{PostSystemInitOp, ZKHeaderPostInitOp},
     config::BasicBootloaderForwardSimulationConfig,
     runner::RunnerMemoryBuffers,
-    transaction::rlp_encoded::frame_wire::FrameTransaction,
+    transaction::rlp_encoded::frame_wire::{
+        constraints::{ATOMIC_BATCH, REQUIRE_TRUE},
+        FrameTransaction,
+    },
     transaction_flow::zk::ZkTransactionFlowOnlyEOA,
     BasicBootloader,
 };
@@ -160,6 +163,8 @@ fn run() {
         [&[0x73][..], &addr(41), &[0xff]].concat(),
         // SYSCOIN: an existing contract targeting itself makes no transfer.
         vec![0x30, 0xff],
+        // Write slot 0, emit LOG0, and echo calldata as return data (revert data for value 2).
+        hex::decode("60015f555f5fa0365f5f3734600214601557365ff35b365ffd").unwrap(),
     ];
     for (i, program) in programs.iter().enumerate() {
         let address = B160::from_be_bytes(addr(i as u8));
@@ -444,6 +449,44 @@ fn run() {
             assert_eq!(*cold_charge.get_or_insert(overhead), overhead);
         }
     }
+    let mut one = [0; 32];
+    one[31] = 1;
+    // Keep the rotation outside the group. The next writes to both rolled-back
+    // slots must cost the full new-slot charge, and the skipped frame costs zero.
+    let batch = with_limit(
+        48_000,
+        false,
+        &[],
+        &[
+            (2, 0, 18, 195_840, &[1]),
+            (2, ATOMIC_BATCH, 19, 97_920, &one),
+            (2, REQUIRE_TRUE | ATOMIC_BATCH, 32, 97_920, &[0; 32]),
+            (2, 0, 19, 0, &[]),
+            (2, 0, 18, 0, &[2]),
+            (2, REQUIRE_TRUE, 32, 97_920, &one),
+            (2, 0, 19, 97_920, &one),
+        ],
+    );
+    let records = &batch.frames.results;
+    assert_eq!(
+        records
+            .iter()
+            .map(|r| (r.status, r.state, r.logs))
+            .collect::<Vec<_>>(),
+        [
+            (Success, 0, 0),
+            (Success, 195_840, 0),
+            (Success, 0, 0),
+            (Failed, 0, 0),
+            (Skipped, 0, 0),
+            (Success, 0, 0),
+            (Success, 97_920, 1),
+            (Success, 97_920, 1),
+        ]
+    );
+    assert!(records[2].execution > 0 && records[3].execution > 0);
+    assert_eq!(records[4].execution, 0);
+    assert_eq!(batch.settlement.state_gas, 195_840 + 2 * 97_920);
     let mut sequence = |before_payer, values: &[u64], body: &[BodyFrame<'_>]| {
         with_limit(100_000, before_payer, values, body)
     };
@@ -483,8 +526,41 @@ fn run() {
     );
     assert_eq!(shortage.settlement.state_gas, 0);
     assert_eq!(shortage.frames.results[1].execution, 100_000);
-    let mut one = [0; 32];
-    one[31] = 1;
+    let checked = sequence(false, &[], &[(2, REQUIRE_TRUE, 32, 97_920, &one)]);
+    let ok = &checked.frames.results[1];
+    assert_eq!((ok.status, ok.state, ok.logs), (Success, 97_920, 1));
+    let mut dirty = one;
+    dirty[0] = 1;
+    let mut two = one;
+    two[31] = 2;
+    let mut extra = [0; 33];
+    extra[..32].copy_from_slice(&one);
+    for data in [&[][..], &[0; 32], &[1], &one[1..], &dirty, &two, &extra] {
+        let unchecked = sequence(false, &[], &[(2, 0, 32, 97_920, data)]);
+        let checked = sequence(false, &[], &[(2, REQUIRE_TRUE, 32, 97_920, data)]);
+        let accepted = &unchecked.frames.results[1];
+        let rejected = &checked.frames.results[1];
+        assert_eq!(
+            (accepted.status, accepted.state, accepted.logs),
+            (Success, 97_920, 1)
+        );
+        assert_eq!(
+            (rejected.status, rejected.state, rejected.logs),
+            (Failed, 0, 0)
+        );
+        assert_eq!(rejected.execution, accepted.execution);
+        assert_eq!(checked.settlement.state_gas, 0);
+        assert_eq!(
+            checked.settlement.execution_gas,
+            unchecked.settlement.execution_gas
+        );
+    }
+    // with_limit also checks full payer balance minus fees. No value can escape.
+    for (value, target, data) in [(1, 32, &[0; 32][..]), (2, 32, &one), (1, 33, &[])] {
+        let failed = sequence(false, &[value], &[(2, REQUIRE_TRUE, target, 183_600, data)]);
+        let result = &failed.frames.results[1];
+        assert_eq!((result.status, result.state, result.logs), (Failed, 0, 0));
+    }
     let unroll = sequence(
         false,
         &[],

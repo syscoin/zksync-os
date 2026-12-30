@@ -2,7 +2,10 @@ use super::*;
 use crate::bootloader::block_flow::zk::receipt::frame::{
     ExecutedFrames, FrameFeeAsset, FrameResult, ObservedFrameFee, Settlement, Status,
 };
-use crate::bootloader::transaction::rlp_encoded::frame_wire::{constraints::ATOMIC_BATCH, Frame};
+use crate::bootloader::transaction::rlp_encoded::frame_wire::{
+    constraints::{ATOMIC_BATCH, REQUIRE_TRUE},
+    Frame,
+};
 use basic_system::{
     system_functions::keccak256::keccak256_native_cost_u64,
     system_implementation::flat_storage_model::cost_constants::{
@@ -368,7 +371,12 @@ where
                 validator,
             )?;
             budget = outcome.resources_returned;
-            Ok::<_, BootloaderSubsystemError>(Some(!outcome.result.failed()))
+            // Check inside the frame journal so a bad return rolls back
+            // state and logs but keeps the gas spent executing the call.
+            let success = !outcome.result.failed()
+                && (f.flags & REQUIRE_TRUE == 0
+                    || outcome.result.return_values().returndata == U256::ONE.to_be_bytes::<32>());
+            Ok::<_, BootloaderSubsystemError>(Some(success))
         })()?;
         let spent = (limit.0 - budget.ergs().0).div_ceil(unit);
         resources.reclaim(budget);
